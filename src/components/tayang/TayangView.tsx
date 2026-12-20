@@ -126,7 +126,9 @@ export const TayangView: React.FC<TayangViewProps> = ({ data, onPatch, onNotify 
     return computeTayangFromFiles(data, dispatchParsed, realisasiParsed, filterOnlyOperational);
   }, [data, dispatchParsed, realisasiParsed, filterOnlyOperational]);
 
-  const hasLegacyRawData = (data.dataDispatch || []).length > 0 || (data.dataRealisasi || []).length > 0;
+  const hasLegacyRawData =
+    data.hasLegacyRawData ??
+    ((data.dataDispatch || []).length > 0 || (data.dataRealisasi || []).length > 0);
   const verifiedTotalCount = useMemo(
     () => tayangList.filter((t) => t.aktif && t.status === 'TERVERIFIKASI').length,
     [tayangList]

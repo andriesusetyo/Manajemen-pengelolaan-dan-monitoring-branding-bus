@@ -696,12 +696,16 @@ function handleBootstrap(user) {
       return { id: u.id, nama: u.nama, username: u.username, nik: u.nik, bidang: u.bidang };
     });
 
-  var unggahan = readSheet('UnggahanTayang');
+  var unggahanAll = readSheet('UnggahanTayang');
+  var unggahanAktif = unggahanAll.filter(function (u) { return toBool(u.aktif); });
   var lastUploadDate = '';
-  for (var m = 0; m < unggahan.length; m++) {
-    var dt = String(unggahan[m].tanggal_maks || unggahan[m].created_at || '');
+  for (var m = 0; m < unggahanAll.length; m++) {
+    var dt = String(unggahanAll[m].tanggal_maks || unggahanAll[m].created_at || '');
     if (dt > lastUploadDate) lastUploadDate = dt;
   }
+
+  var isFieldOnly = user.peran === 'PETUGAS';
+  var hasLegacyRaw = isFieldOnly ? false : hasLegacyRawDataRows();
 
   var barisOrders = readSheet('BarisOrder').map(function (b) {
     var copy = {};
@@ -746,13 +750,14 @@ function handleBootstrap(user) {
     kunjunganGagal: readSheet('KunjunganGagal').filter(function (g) { return visibleIds[g.tugas_id]; }),
     foto: fotoRows,
     beritaAcara: baRows,
-    unggahanTayang: readSheet('UnggahanTayang').filter(function (u) { return toBool(u.aktif); }),
-    dataDispatch: readSheet('DataDispatch').filter(function (d) { return toBool(d.aktif); }),
-    dataRealisasi: readSheet('DataRealisasi').filter(function (r) { return toBool(r.aktif); }),
-    tayangHarian: readSheet('TayangHarian').filter(function (t) { return toBool(t.aktif); }),
-    perpanjangan: readSheet('Perpanjangan').filter(function (p) { return toBool(p.aktif); }),
-    keputusanStop: readSheet('KeputusanStop').filter(function (k) { return toBool(k.aktif); }),
-    penggantian: readSheet('Penggantian').filter(function (g) { return toBool(g.aktif); }),
+    unggahanTayang: isFieldOnly ? [] : unggahanAktif,
+    dataDispatch: [],
+    dataRealisasi: [],
+    hasLegacyRawData: hasLegacyRaw,
+    tayangHarian: isFieldOnly ? [] : readSheet('TayangHarian').filter(function (t) { return toBool(t.aktif); }),
+    perpanjangan: isFieldOnly ? [] : readSheet('Perpanjangan').filter(function (p) { return toBool(p.aktif); }),
+    keputusanStop: isFieldOnly ? [] : readSheet('KeputusanStop').filter(function (k) { return toBool(k.aktif); }),
+    penggantian: isFieldOnly ? [] : readSheet('Penggantian').filter(function (g) { return toBool(g.aktif); }),
     petugasList: petugasList,
     lastUploadDate: lastUploadDate
   };
@@ -760,6 +765,19 @@ function handleBootstrap(user) {
     data.pengguna = allUsers.map(sanitizeUser);
   }
   return { ok: true, data: data, error: null };
+}
+
+function hasLegacyRawDataRows() {
+  var cache = CacheService.getScriptCache();
+  var cached = cache.get('LEGACY_RAW_EXISTS');
+  if (cached === '1') return true;
+  if (cached === '0') return false;
+  var ss = SpreadsheetApp.getActiveSpreadsheet();
+  var dSheet = ss.getSheetByName('DataDispatch');
+  var rSheet = ss.getSheetByName('DataRealisasi');
+  var exists = Boolean((dSheet && dSheet.getLastRow() > 1) || (rSheet && rSheet.getLastRow() > 1));
+  cache.put('LEGACY_RAW_EXISTS', exists ? '1' : '0', CACHE_TTL_SECONDS);
+  return exists;
 }
 
 // =========================================================================
@@ -1983,6 +2001,9 @@ function invalidateEntityCache(name) {
   var meta = Number(cache.get(key + '_META') || 0);
   var toRemove = [key + '_META', key + '_0'];
   for (var i = 1; i < meta; i++) toRemove.push(key + '_' + i);
+  if (name === 'DataDispatch' || name === 'DataRealisasi') {
+    toRemove.push('LEGACY_RAW_EXISTS');
+  }
   cache.removeAll(toRemove);
 }
 

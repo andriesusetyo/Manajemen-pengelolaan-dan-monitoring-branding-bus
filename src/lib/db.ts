@@ -59,7 +59,8 @@ interface BrandingDB extends DBSchema {
     value: {
       key: string;
       updated_at: string;
-      data: Omit<BootstrapData, 'user' | 'pengguna'>;
+      owner_id?: string;
+      data: Partial<Omit<BootstrapData, 'user' | 'pengguna'>>;
     };
   };
   uploadQueue: {
@@ -112,49 +113,244 @@ export async function requestPersistentStorage(): Promise<boolean> {
   return false;
 }
 
-/** Simpan snapshot data master & referensi (tanpa token/PIN) ke IndexedDB untuk akses offline. */
+const CACHE_KEY_LEGACY = 'bootstrap';
+const CACHE_KEY_MASTER = 'meta_master';
+const CACHE_KEY_OPERASIONAL = 'meta_operasional';
+const CACHE_KEY_TAYANG = 'meta_tayang';
+
+function pickMasterSlice(data: BootstrapData): Partial<Omit<BootstrapData, 'user' | 'pengguna'>> {
+  return {
+    master: data.master,
+    setelan: data.setelan,
+    petugasList: data.petugasList || [],
+    lastUploadDate: data.lastUploadDate || '',
+    hasLegacyRawData: Boolean(data.hasLegacyRawData),
+  };
+}
+
+function pickOperasionalSlice(data: BootstrapData): Partial<Omit<BootstrapData, 'user' | 'pengguna'>> {
+  return {
+    orders: data.orders,
+    barisOrders: data.barisOrders,
+    unitMedia: data.unitMedia,
+    tugas: data.tugas || [],
+    riwayatJadwal: data.riwayatJadwal || [],
+    kunjunganGagal: data.kunjunganGagal || [],
+    foto: data.foto || [],
+    beritaAcara: data.beritaAcara || [],
+  };
+}
+
+function pickTayangSlice(data: BootstrapData): Partial<Omit<BootstrapData, 'user' | 'pengguna'>> {
+  return {
+    unggahanTayang: data.unggahanTayang || [],
+    // Baris mentah Dispatch/Realisasi tidak disimpan ke cache lokal agar tetap ringan
+    dataDispatch: [],
+    dataRealisasi: [],
+    tayangHarian: data.tayangHarian || [],
+    perpanjangan: data.perpanjangan || [],
+    keputusanStop: data.keputusanStop || [],
+    penggantian: data.penggantian || [],
+  };
+}
+
+/** Simpan snapshot terpisah (master, operasional, tayang) tanpa token/PIN ke IndexedDB. */
 export async function saveMasterSnapshot(data: BootstrapData): Promise<void> {
   try {
     const db = await getDB();
-    await db.put('masterCache', {
-      key: 'bootstrap',
-      updated_at: new Date().toISOString(),
-      data: {
-        master: data.master,
-        setelan: data.setelan,
-        orders: data.orders,
-        barisOrders: data.barisOrders,
-        unitMedia: data.unitMedia,
-        tugas: data.tugas || [],
-        riwayatJadwal: data.riwayatJadwal || [],
-        kunjunganGagal: data.kunjunganGagal || [],
-        foto: data.foto || [],
-        beritaAcara: data.beritaAcara || [],
-        unggahanTayang: data.unggahanTayang || [],
-        dataDispatch: data.dataDispatch || [],
-        dataRealisasi: data.dataRealisasi || [],
-        tayangHarian: data.tayangHarian || [],
-        perpanjangan: data.perpanjangan || [],
-        keputusanStop: data.keputusanStop || [],
-        penggantian: data.penggantian || [],
-        petugasList: data.petugasList || [],
-        lastUploadDate: data.lastUploadDate || '',
-      },
-    });
+    const now = new Date().toISOString();
+    const ownerId = data.user?.id || '';
+    const tx = db.transaction('masterCache', 'readwrite');
+    await Promise.all([
+      tx.store.put({
+        key: CACHE_KEY_MASTER,
+        updated_at: now,
+        owner_id: ownerId,
+        data: pickMasterSlice(data),
+      }),
+      tx.store.put({
+        key: CACHE_KEY_OPERASIONAL,
+        updated_at: now,
+        owner_id: ownerId,
+        data: pickOperasionalSlice(data),
+      }),
+      tx.store.put({
+        key: CACHE_KEY_TAYANG,
+        updated_at: now,
+        owner_id: ownerId,
+        data: pickTayangSlice(data),
+      }),
+      tx.store.delete(CACHE_KEY_LEGACY),
+    ]);
+    await tx.done;
   } catch {
     // Abaikan jika IndexedDB diblokir mode privat ketat
   }
 }
 
-export async function loadMasterSnapshot(): Promise<{
+/** Simpan hanya bagian master/setelan (tidak menulis ulang operasional & tayang). */
+export async function saveMasterOnly(data: BootstrapData): Promise<void> {
+  try {
+    const db = await getDB();
+    await db.put('masterCache', {
+      key: CACHE_KEY_MASTER,
+      updated_at: new Date().toISOString(),
+      owner_id: data.user?.id || '',
+      data: pickMasterSlice(data),
+    });
+  } catch {
+    // ignore
+  }
+}
+
+/** Simpan hanya bagian operasional (order, unitMedia, tugas, foto, BA). */
+export async function saveOperasionalSnapshot(data: BootstrapData): Promise<void> {
+  try {
+    const db = await getDB();
+    await db.put('masterCache', {
+      key: CACHE_KEY_OPERASIONAL,
+      updated_at: new Date().toISOString(),
+      owner_id: data.user?.id || '',
+      data: pickOperasionalSlice(data),
+    });
+  } catch {
+    // ignore
+  }
+}
+
+/** Simpan bagian tayang (dan metadata tanggal unggah terakhir bila berubah). */
+export async function saveTayangSnapshot(
+  data: BootstrapData,
+  alsoUpdateMeta = false
+): Promise<void> {
+  try {
+    const db = await getDB();
+    const now = new Date().toISOString();
+    const ownerId = data.user?.id || '';
+    const tx = db.transaction('masterCache', 'readwrite');
+    const ops: Promise<unknown>[] = [
+      tx.store.put({
+        key: CACHE_KEY_TAYANG,
+        updated_at: now,
+        owner_id: ownerId,
+        data: pickTayangSlice(data),
+      }),
+    ];
+    if (alsoUpdateMeta) {
+      ops.push(
+        tx.store.put({
+          key: CACHE_KEY_MASTER,
+          updated_at: now,
+          owner_id: ownerId,
+          data: pickMasterSlice(data),
+        })
+      );
+    }
+    await Promise.all(ops);
+    await tx.done;
+  } catch {
+    // ignore
+  }
+}
+
+export async function loadMasterSnapshot(expectedUserId?: string): Promise<{
   updated_at: string;
   data: Omit<BootstrapData, 'user' | 'pengguna'>;
 } | null> {
   try {
     const db = await getDB();
-    const row = await db.get('masterCache', 'bootstrap');
-    if (!row) return null;
-    return { updated_at: row.updated_at, data: row.data };
+    const [mRow, oRow, tRow] = await Promise.all([
+      db.get('masterCache', CACHE_KEY_MASTER),
+      db.get('masterCache', CACHE_KEY_OPERASIONAL),
+      db.get('masterCache', CACHE_KEY_TAYANG),
+    ]);
+
+    if (mRow && oRow) {
+      // Cegah kebocoran cache antar akun di perangkat bersama
+      if (expectedUserId && mRow.owner_id && mRow.owner_id !== expectedUserId) {
+        return null;
+      }
+      if (expectedUserId && oRow.owner_id && oRow.owner_id !== expectedUserId) {
+        return null;
+      }
+      const mData = mRow.data;
+      const oData = oRow.data;
+      const tData =
+        tRow && (!expectedUserId || !tRow.owner_id || tRow.owner_id === expectedUserId)
+          ? tRow.data
+          : {};
+      if (!mData.master || !mData.setelan || !oData.orders || !oData.barisOrders || !oData.unitMedia) {
+        return null;
+      }
+      const latestTs = [mRow.updated_at, oRow.updated_at, tRow?.updated_at || '']
+        .filter(Boolean)
+        .sort()
+        .pop() || mRow.updated_at;
+      return {
+        updated_at: latestTs,
+        data: {
+          master: mData.master,
+          setelan: mData.setelan,
+          petugasList: mData.petugasList || [],
+          lastUploadDate: mData.lastUploadDate || '',
+          hasLegacyRawData: Boolean(mData.hasLegacyRawData),
+          orders: oData.orders,
+          barisOrders: oData.barisOrders,
+          unitMedia: oData.unitMedia,
+          tugas: oData.tugas || [],
+          riwayatJadwal: oData.riwayatJadwal || [],
+          kunjunganGagal: oData.kunjunganGagal || [],
+          foto: oData.foto || [],
+          beritaAcara: oData.beritaAcara || [],
+          unggahanTayang: tData.unggahanTayang || [],
+          dataDispatch: [],
+          dataRealisasi: [],
+          tayangHarian: tData.tayangHarian || [],
+          perpanjangan: tData.perpanjangan || [],
+          keputusanStop: tData.keputusanStop || [],
+          penggantian: tData.penggantian || [],
+        },
+      };
+    }
+
+    // Fallback migrasi dari kunci lama 'bootstrap' bila ada
+    const legacy = await db.get('masterCache', CACHE_KEY_LEGACY);
+    if (!legacy) return null;
+    if (expectedUserId && legacy.owner_id && legacy.owner_id !== expectedUserId) {
+      return null;
+    }
+    const ld = legacy.data;
+    if (!ld.master || !ld.setelan || !ld.orders || !ld.barisOrders || !ld.unitMedia) {
+      return null;
+    }
+    return {
+      updated_at: legacy.updated_at,
+      data: {
+        master: ld.master,
+        setelan: ld.setelan,
+        orders: ld.orders,
+        barisOrders: ld.barisOrders,
+        unitMedia: ld.unitMedia,
+        tugas: ld.tugas || [],
+        riwayatJadwal: ld.riwayatJadwal || [],
+        kunjunganGagal: ld.kunjunganGagal || [],
+        foto: ld.foto || [],
+        beritaAcara: ld.beritaAcara || [],
+        unggahanTayang: ld.unggahanTayang || [],
+        dataDispatch: [],
+        dataRealisasi: [],
+        hasLegacyRawData: Boolean(
+          ld.hasLegacyRawData ??
+            ((ld.dataDispatch || []).length > 0 || (ld.dataRealisasi || []).length > 0)
+        ),
+        tayangHarian: ld.tayangHarian || [],
+        perpanjangan: ld.perpanjangan || [],
+        keputusanStop: ld.keputusanStop || [],
+        penggantian: ld.penggantian || [],
+        petugasList: ld.petugasList || [],
+        lastUploadDate: ld.lastUploadDate || '',
+      },
+    };
   } catch {
     return null;
   }

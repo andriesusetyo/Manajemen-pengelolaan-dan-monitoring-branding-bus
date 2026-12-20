@@ -248,6 +248,10 @@ export async function demoDispatch<T>(
         nik: u.nik,
         bidang: u.bidang,
       }));
+    const isFieldOnly = user.peran === 'PETUGAS';
+    const hasLegacyRawData = isFieldOnly
+      ? false
+      : state.dataDispatch.some((d) => d.aktif) || state.dataRealisasi.some((r) => r.aktif);
     const result: Record<string, unknown> = {
       user: sanitize(user),
       master: clone(state.master),
@@ -260,13 +264,14 @@ export async function demoDispatch<T>(
       kunjunganGagal: clone(state.kunjunganGagal.filter((k) => visibleTugasIds.has(k.tugas_id))),
       foto: clone(state.foto.filter((f) => f.aktif && visibleTugasIds.has(f.tugas_id))),
       beritaAcara: clone(state.beritaAcara.filter((b) => b.aktif && visibleTugasIds.has(b.tugas_id))),
-      unggahanTayang: clone(state.unggahanTayang.filter((u) => u.aktif)),
-      dataDispatch: clone(state.dataDispatch.filter((d) => d.aktif)),
-      dataRealisasi: clone(state.dataRealisasi.filter((r) => r.aktif)),
-      tayangHarian: clone(state.tayangHarian.filter((t) => t.aktif)),
-      perpanjangan: clone(state.perpanjangan.filter((p) => p.aktif)),
-      keputusanStop: clone(state.keputusanStop.filter((k) => k.aktif)),
-      penggantian: clone(state.penggantian.filter((g) => g.aktif)),
+      unggahanTayang: isFieldOnly ? [] : clone(state.unggahanTayang.filter((u) => u.aktif)),
+      dataDispatch: [],
+      dataRealisasi: [],
+      hasLegacyRawData,
+      tayangHarian: isFieldOnly ? [] : clone(state.tayangHarian.filter((t) => t.aktif)),
+      perpanjangan: isFieldOnly ? [] : clone(state.perpanjangan.filter((p) => p.aktif)),
+      keputusanStop: isFieldOnly ? [] : clone(state.keputusanStop.filter((k) => k.aktif)),
+      penggantian: isFieldOnly ? [] : clone(state.penggantian.filter((g) => g.aktif)),
       petugasList,
       lastUploadDate:
         state.unggahanTayang

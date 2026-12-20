@@ -383,6 +383,7 @@ export interface BootstrapData {
   unggahanTayang?: UnggahanTayang[];
   dataDispatch?: DataDispatch[];
   dataRealisasi?: DataRealisasi[];
+  hasLegacyRawData?: boolean;
   tayangHarian?: TayangHarian[];
   perpanjangan?: Perpanjangan[];
   keputusanStop?: KeputusanStop[];

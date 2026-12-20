@@ -20,7 +20,10 @@ import {
   getPendingQueueCount,
   loadMasterSnapshot,
   requestPersistentStorage,
+  saveMasterOnly,
   saveMasterSnapshot,
+  saveOperasionalSnapshot,
+  saveTayangSnapshot,
 } from './lib/db';
 import { processUploadQueue } from './lib/offlineQueue';
 import { generateId } from './lib/utils';
@@ -72,6 +75,32 @@ export default function App() {
 
   const loadBootstrap = useCallback(
     async (loggedInUser?: UserProfile) => {
+      const targetUser = loggedInUser || user;
+      let showedCache = false;
+
+      // Stale-While-Revalidate: jika layar belum terisi data, tampilkan cache lokal lebih dulu
+      if (!bootstrap && targetUser) {
+        const cached = await loadMasterSnapshot(targetUser.id);
+        if (cached) {
+          showedCache = true;
+          const isField = targetUser.peran === 'PETUGAS';
+          setBootstrap({
+            user: targetUser,
+            ...cached.data,
+            foto: cached.data.foto || [],
+            beritaAcara: cached.data.beritaAcara || [],
+            unggahanTayang: isField ? [] : cached.data.unggahanTayang || [],
+            dataDispatch: [],
+            dataRealisasi: [],
+            tayangHarian: isField ? [] : cached.data.tayangHarian || [],
+            perpanjangan: isField ? [] : cached.data.perpanjangan || [],
+            keputusanStop: isField ? [] : cached.data.keputusanStop || [],
+            penggantian: isField ? [] : cached.data.penggantian || [],
+          });
+          setCacheUpdatedAt(cached.updated_at);
+        }
+      }
+
       setLoadingBootstrap(true);
       const res = await apiCall<BootstrapData>('bootstrap');
       setLoadingBootstrap(false);
@@ -84,36 +113,47 @@ export default function App() {
         return;
       }
 
-      // Fallback offline: muat cache master terakhir bila jaringan gagal
-      const cached = await loadMasterSnapshot();
-      if (cached && (loggedInUser || user)) {
-        const activeUser = loggedInUser || user!;
-        setBootstrap({
-          user: activeUser,
-          ...cached.data,
-          foto: cached.data.foto || [],
-          beritaAcara: cached.data.beritaAcara || [],
-          unggahanTayang: cached.data.unggahanTayang || [],
-          dataDispatch: cached.data.dataDispatch || [],
-          dataRealisasi: cached.data.dataRealisasi || [],
-          tayangHarian: cached.data.tayangHarian || [],
-          perpanjangan: cached.data.perpanjangan || [],
-          keputusanStop: cached.data.keputusanStop || [],
-          penggantian: cached.data.penggantian || [],
-        });
-        setCacheUpdatedAt(cached.updated_at);
-        notify('info', 'Menampilkan data cache lokal karena server tidak terjangkau.');
-        return;
-      }
-
       if (res.error?.includes('Sesi tidak valid')) {
         setSessionToken('');
         setUser(null);
         setBootstrap(null);
+        notify('error', res.error);
+        return;
       }
+
+      // Jika sudah tampil dari cache (baik SWR maupun data di memori), cukup beri notifikasi halus
+      if (showedCache || bootstrap) {
+        notify('info', 'Menampilkan data cache lokal karena server tidak terjangkau.');
+        return;
+      }
+
+      // Fallback offline bila cache belum sempat dimuat di atas
+      if (targetUser) {
+        const cached = await loadMasterSnapshot(targetUser.id);
+        if (cached) {
+          const isField = targetUser.peran === 'PETUGAS';
+          setBootstrap({
+            user: targetUser,
+            ...cached.data,
+            foto: cached.data.foto || [],
+            beritaAcara: cached.data.beritaAcara || [],
+            unggahanTayang: isField ? [] : cached.data.unggahanTayang || [],
+            dataDispatch: [],
+            dataRealisasi: [],
+            tayangHarian: isField ? [] : cached.data.tayangHarian || [],
+            perpanjangan: isField ? [] : cached.data.perpanjangan || [],
+            keputusanStop: isField ? [] : cached.data.keputusanStop || [],
+            penggantian: isField ? [] : cached.data.penggantian || [],
+          });
+          setCacheUpdatedAt(cached.updated_at);
+          notify('info', 'Menampilkan data cache lokal karena server tidak terjangkau.');
+          return;
+        }
+      }
+
       notify('error', res.error || 'Gagal memuat data awal aplikasi.');
     },
-    [notify, user]
+    [bootstrap, notify, user]
   );
 
   const handleLoginSuccess = async (loggedUser: UserProfile, _token: string) => {
@@ -156,7 +196,7 @@ export default function App() {
           [entity]: rows,
         },
       };
-      void saveMasterSnapshot(next);
+      void saveMasterOnly(next);
       return next;
     });
   };
@@ -166,7 +206,12 @@ export default function App() {
   };
 
   const handleSetelanUpdated = (setelan: SetelanItem[]) => {
-    setBootstrap((prev) => (prev ? { ...prev, setelan } : prev));
+    setBootstrap((prev) => {
+      if (!prev) return prev;
+      const next = { ...prev, setelan };
+      void saveMasterOnly(next);
+      return next;
+    });
   };
 
   const handleOrderCreated = (res: { order: OrderRecord; barisOrders: BarisOrder[]; unitMedia: UnitMedia[] }) => {
@@ -178,7 +223,7 @@ export default function App() {
         barisOrders: [...prev.barisOrders, ...res.barisOrders],
         unitMedia: [...prev.unitMedia, ...res.unitMedia],
       };
-      void saveMasterSnapshot(next);
+      void saveOperasionalSnapshot(next);
       return next;
     });
   };
@@ -187,7 +232,7 @@ export default function App() {
     setBootstrap((prev) => {
       if (!prev) return prev;
       const next: BootstrapData = { ...prev, unitMedia: [...prev.unitMedia, ...items] };
-      void saveMasterSnapshot(next);
+      void saveOperasionalSnapshot(next);
       return next;
     });
   };
@@ -196,7 +241,7 @@ export default function App() {
     setBootstrap((prev) => {
       if (!prev) return prev;
       const next: BootstrapData = { ...prev, tugas: [created, ...prev.tugas] };
-      void saveMasterSnapshot(next);
+      void saveOperasionalSnapshot(next);
       return next;
     });
   };
@@ -218,7 +263,7 @@ export default function App() {
             ? prev.unitMedia.map((u) => unitPatchMap.get(u.id) || u)
             : prev.unitMedia,
       };
-      void saveMasterSnapshot(next);
+      void saveOperasionalSnapshot(next);
       return next;
     });
   };
@@ -229,7 +274,7 @@ export default function App() {
       const exists = prev.foto.some((f) => f.client_id && f.client_id === created.client_id);
       if (exists) return prev;
       const next: BootstrapData = { ...prev, foto: [...prev.foto, created] };
-      void saveMasterSnapshot(next);
+      void saveOperasionalSnapshot(next);
       return next;
     });
   }, []);
@@ -252,7 +297,7 @@ export default function App() {
               ? prev.unitMedia.map((u) => unitPatchMap.get(u.id) || u)
               : prev.unitMedia,
         };
-        void saveMasterSnapshot(next);
+        void saveOperasionalSnapshot(next);
         return next;
       });
     },
@@ -273,7 +318,10 @@ export default function App() {
       if (patch.unitMedia !== undefined) next.unitMedia = patch.unitMedia;
       if (patch.tugas !== undefined) next.tugas = patch.tugas;
       if (patch.lastUploadDate !== undefined) next.lastUploadDate = patch.lastUploadDate;
-      void saveMasterSnapshot(next);
+      void saveTayangSnapshot(next, patch.lastUploadDate !== undefined);
+      if (patch.unitMedia !== undefined || patch.tugas !== undefined) {
+        void saveOperasionalSnapshot(next);
+      }
       return next;
     });
   }, []);
