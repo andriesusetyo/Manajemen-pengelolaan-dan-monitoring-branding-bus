@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { AppShell } from './components/AppShell';
 import { BerandaView } from './components/BerandaView';
 import { ChangePinModal } from './components/ChangePinModal';
@@ -16,7 +16,13 @@ import { AntreanView } from './components/lapangan/AntreanView';
 import { PersetujuanBAView } from './components/ba/PersetujuanBAView';
 import { TayangView, type TayangStatePatch } from './components/tayang/TayangView';
 import { LaporanView } from './components/laporan/LaporanView';
-import { apiCall, setSessionToken } from './lib/api';
+import {
+  apiCall,
+  clearSession,
+  getSessionToken,
+  getStoredUser,
+  setStoredUser,
+} from './lib/api';
 import {
   getPendingQueueCount,
   loadMasterSnapshot,
@@ -48,6 +54,8 @@ export default function App() {
   const [user, setUser] = useState<UserProfile | null>(null);
   const [bootstrap, setBootstrap] = useState<BootstrapData | null>(null);
   const [loadingBootstrap, setLoadingBootstrap] = useState(false);
+  const [restoringSession, setRestoringSession] = useState(() => Boolean(getSessionToken()));
+  const didAttemptRestore = useRef(false);
   const [activeNav, setActiveNav] = useState<NavSection>('beranda');
   const [showChangePin, setShowChangePin] = useState(false);
   const [toasts, setToasts] = useState<ToastMessage[]>([]);
@@ -109,16 +117,25 @@ export default function App() {
       if (res.ok && res.data) {
         setBootstrap(res.data);
         setUser(res.data.user);
+        setStoredUser(res.data.user);
         await saveMasterSnapshot(res.data);
         setCacheUpdatedAt(new Date().toISOString());
         return;
       }
 
       if (res.error?.includes('Sesi tidak valid')) {
-        setSessionToken('');
+        clearSession();
         setUser(null);
         setBootstrap(null);
         notify('error', res.error);
+        return;
+      }
+
+      if (res.error?.includes('WAJIB_GANTI_PIN') && targetUser) {
+        const forcedUser: UserProfile = { ...targetUser, wajib_ganti_pin: true };
+        setUser(forcedUser);
+        setStoredUser(forcedUser);
+        setBootstrap(null);
         return;
       }
 
@@ -157,8 +174,59 @@ export default function App() {
     [bootstrap, notify, user]
   );
 
+  // Pulihkan sesi tersimpan saat aplikasi dibuka atau browser di-refresh
+  useEffect(() => {
+    if (didAttemptRestore.current) return;
+    didAttemptRestore.current = true;
+
+    const token = getSessionToken();
+    if (!token) {
+      setRestoringSession(false);
+      return;
+    }
+
+    const restore = async () => {
+      const savedUser = getStoredUser();
+
+      if (savedUser && !savedUser.wajib_ganti_pin) {
+        setUser(savedUser);
+        setRestoringSession(false);
+        await loadBootstrap(savedUser);
+        return;
+      }
+
+      const res = await apiCall<UserProfile>('me');
+      if (res.ok && res.data) {
+        setUser(res.data);
+        setStoredUser(res.data);
+        setRestoringSession(false);
+        if (!res.data.wajib_ganti_pin) {
+          await loadBootstrap(res.data);
+        }
+        return;
+      }
+
+      if (res.error?.includes('Sesi tidak valid')) {
+        clearSession();
+        setRestoringSession(false);
+        return;
+      }
+
+      // Bila offline tetapi user tersimpan ada (mis. wajib ganti PIN), pertahankan sesi lokal
+      if (savedUser) {
+        setUser(savedUser);
+      } else {
+        notify('error', res.error || 'Gagal memulihkan sesi. Periksa koneksi internet Anda.');
+      }
+      setRestoringSession(false);
+    };
+
+    void restore();
+  }, [loadBootstrap, notify]);
+
   const handleLoginSuccess = async (loggedUser: UserProfile, _token: string) => {
     setUser(loggedUser);
+    setStoredUser(loggedUser);
     setActiveNav('beranda');
     if (loggedUser.wajib_ganti_pin) {
       return;
@@ -168,7 +236,7 @@ export default function App() {
 
   const handleLogout = async () => {
     await apiCall('logout');
-    setSessionToken('');
+    clearSession();
     setUser(null);
     setBootstrap(null);
     setShowChangePin(false);
@@ -178,6 +246,7 @@ export default function App() {
   const handlePinChanged = async (updated: UserProfile) => {
     const wasForced = Boolean(user?.wajib_ganti_pin);
     setUser(updated);
+    setStoredUser(updated);
     setShowChangePin(false);
     notify('success', 'PIN berhasil diperbarui.');
     if (wasForced) {
@@ -361,6 +430,19 @@ export default function App() {
     window.addEventListener('online', onOnline);
     return () => window.removeEventListener('online', onOnline);
   }, [user, handleFotoAdded, handleBAUpdated, refreshQueueCount, notify]);
+
+  // Memulihkan sesi yang tersimpan di perangkat
+  if (restoringSession) {
+    return (
+      <div className="min-h-[100dvh] bg-[#EEF2F6] flex flex-col items-center justify-center p-6 text-center modal-safe-pad">
+        <div className="h-10 w-10 rounded-full border-3 border-[#005EA8]/20 border-t-[#005EA8] animate-spin mb-4" />
+        <p className="text-sm font-semibold text-slate-900">Memulihkan sesi Branding Armada...</p>
+        <p className="text-xs text-slate-500 mt-1">
+          Memeriksa sesi login yang masih aktif.
+        </p>
+      </div>
+    );
+  }
 
   // Belum login
   if (!user) {
