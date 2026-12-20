@@ -1,6 +1,6 @@
 /**
  * Backend Google Apps Script Web App
- * Aplikasi: Manajemen Pengelolaan dan Monitoring Branding Busa — Transjakarta
+ * Aplikasi: Manajemen Pengelolaan dan Monitoring Branding Bus — Transjakarta
  *
  * Cara deploy: lihat panduan 5 langkah di backend/DEPLOY.md.
  * Jalankan fungsi setupSpreadsheet() satu kali dari editor Apps Script

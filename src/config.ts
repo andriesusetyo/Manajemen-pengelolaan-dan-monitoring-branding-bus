@@ -4,7 +4,7 @@
 export const API_URL = 'https://script.google.com/macros/s/AKfycbw_hL1tIDleLmLzbiTlWaoQkSy0lShuHmsEihZiVT3KSRylTE4kO0ayaH2vnfD7YZYY3g/exec';
 
 export const APP_META = {
-  fullName: 'Manajemen Pengelolaan dan Monitoring Branding Busa',
+  fullName: 'Manajemen Pengelolaan dan Monitoring Branding Bus',
   shortName: 'Branding Armada',
   organization: 'Transjakarta — Layanan Bisnis',
   stageLabel: 'Tahap 1 · Fondasi & Master Data',

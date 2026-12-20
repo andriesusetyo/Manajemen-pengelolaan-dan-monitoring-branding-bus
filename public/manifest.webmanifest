@@ -2,7 +2,7 @@
   "id": "/",
   "name": "Branding Armada",
   "short_name": "BrandingTJ",
-  "description": "Manajemen Pengelolaan dan Monitoring Branding Busa Transjakarta",
+  "description": "Manajemen Pengelolaan dan Monitoring Branding Bus Transjakarta",
   "start_url": "/",
   "scope": "/",
   "display": "standalone",

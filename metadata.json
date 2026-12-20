@@ -1,5 +1,5 @@
 {
-  "name": "Manajemen Pengelolaan dan Monitoring Branding Busa",
+  "name": "Manajemen Pengelolaan dan Monitoring Branding Bus",
   "description": "Progressive Web App Transjakarta untuk mengelola pemasangan, pemantauan tayang, pelepasan, berita acara digital, dan pelaporan iklan branding pada bus.",
   "requestFramePermissions": ["camera"],
   "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
