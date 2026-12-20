@@ -75,8 +75,8 @@ export const LaporanView: React.FC<LaporanViewProps> = ({ data, onNotify }) => {
               key={rep.id}
               type="button"
               onClick={() => setSelectedId(rep.id)}
-              className={`w-full text-left px-4 py-3 transition-colors ${
-                active ? 'bg-[#005EA8]/8 border-l-4 border-[#005EA8]' : 'hover:bg-slate-50 border-l-4 border-transparent'
+              className={`w-full text-left px-4 py-3.5 transition-colors ${
+                active ? 'bg-[#005EA8]/8 shadow-[inset_3px_0_0_#005EA8]' : 'hover:bg-slate-50'
               }`}
             >
               <div className="flex items-center justify-between gap-2">

@@ -29,6 +29,7 @@ interface NavItem {
   id: NavSection;
   label: string;
   shortLabel: string;
+  subtitle: string;
   group: 'Utama' | 'Operasional' | 'Monitoring' | 'Sistem';
   icon: React.ComponentType<{ className?: string }>;
   roles: Array<'ADMIN' | 'KOORDINATOR' | 'PETUGAS'>;
@@ -38,18 +39,18 @@ interface NavItem {
 const NAV_GROUPS: Array<NavItem['group']> = ['Utama', 'Operasional', 'Monitoring', 'Sistem'];
 
 const NAV_ITEMS: NavItem[] = [
-  { id: 'beranda', label: 'Beranda', shortLabel: 'Beranda', group: 'Utama', icon: LayoutDashboard, roles: ['ADMIN', 'KOORDINATOR', 'PETUGAS'] },
-  { id: 'master', label: 'Master Data', shortLabel: 'Master', group: 'Utama', icon: Database, roles: ['ADMIN', 'KOORDINATOR'] },
-  { id: 'order', label: 'Order', shortLabel: 'Order', group: 'Operasional', icon: ClipboardList, roles: ['ADMIN', 'KOORDINATOR'] },
-  { id: 'ketersediaan', label: 'Ketersediaan', shortLabel: 'Kuota', group: 'Operasional', icon: Grid2x2, roles: ['ADMIN', 'KOORDINATOR'] },
-  { id: 'tugas', label: 'Tugas & Jadwal', shortLabel: 'Tugas', group: 'Operasional', icon: CalendarClock, roles: ['ADMIN', 'KOORDINATOR', 'PETUGAS'] },
-  { id: 'antrean', label: 'Antrean Unggah', shortLabel: 'Antrean', group: 'Operasional', icon: UploadCloud, roles: ['ADMIN', 'PETUGAS'] },
-  { id: 'persetujuan', label: 'Persetujuan BA', shortLabel: 'BA', group: 'Monitoring', icon: FileCheck2, roles: ['ADMIN', 'KOORDINATOR'] },
-  { id: 'tayang', label: 'Verifikasi Tayang', shortLabel: 'Tayang', group: 'Monitoring', icon: MonitorPlay, roles: ['ADMIN', 'KOORDINATOR'] },
-  { id: 'laporan', label: 'Laporan', shortLabel: 'Laporan', group: 'Monitoring', icon: FileBarChart2, roles: ['ADMIN', 'KOORDINATOR'] },
-  { id: 'audit', label: 'Audit Log', shortLabel: 'Audit', group: 'Sistem', icon: History, roles: ['ADMIN', 'KOORDINATOR'] },
-  { id: 'pengguna', label: 'Pengguna', shortLabel: 'Pengguna', group: 'Sistem', icon: Users, roles: ['ADMIN'] },
-  { id: 'setelan', label: 'Setelan', shortLabel: 'Setelan', group: 'Sistem', icon: Settings, roles: ['ADMIN'] },
+  { id: 'beranda', label: 'Beranda', shortLabel: 'Beranda', subtitle: 'Ringkasan operasional branding armada.', group: 'Utama', icon: LayoutDashboard, roles: ['ADMIN', 'KOORDINATOR', 'PETUGAS'] },
+  { id: 'master', label: 'Master Data', shortLabel: 'Master', subtitle: 'Kelola armada, rute, renop, jenis media & kategori kustom, agency, serta referensi operasional.', group: 'Utama', icon: Database, roles: ['ADMIN', 'KOORDINATOR'] },
+  { id: 'order', label: 'Order', shortLabel: 'Order', subtitle: 'Buat kontrak iklan, kelola baris order, dan tetapkan nomor body armada.', group: 'Operasional', icon: ClipboardList, roles: ['ADMIN', 'KOORDINATOR'] },
+  { id: 'ketersediaan', label: 'Ketersediaan', shortLabel: 'Kuota', subtitle: 'Pantau sisa kuota media per rute dan tipe bus berdasarkan renop aktif.', group: 'Operasional', icon: Grid2x2, roles: ['ADMIN', 'KOORDINATOR'] },
+  { id: 'tugas', label: 'Tugas & Jadwal', shortLabel: 'Tugas', subtitle: 'Atur jadwal pemasangan atau pelepasan lapangan dan pantau progres berita acara.', group: 'Operasional', icon: CalendarClock, roles: ['ADMIN', 'KOORDINATOR', 'PETUGAS'] },
+  { id: 'antrean', label: 'Antrean Unggah', shortLabel: 'Antrean', subtitle: 'Kirim ulang foto dan berita acara yang tersimpan saat perangkat berada di luar jangkauan sinyal.', group: 'Operasional', icon: UploadCloud, roles: ['ADMIN', 'PETUGAS'] },
+  { id: 'persetujuan', label: 'Persetujuan BA', shortLabel: 'BA', subtitle: 'Tinjau foto, checklist, tanda tangan, dan PDF Berita Acara sebelum mengaktifkan masa tayang.', group: 'Monitoring', icon: FileCheck2, roles: ['ADMIN', 'KOORDINATOR'] },
+  { id: 'tayang', label: 'Verifikasi Tayang', shortLabel: 'Tayang', subtitle: 'Cocokkan data dispatch dan realisasi harian, tinjau matriks bulanan, serta ambil keputusan tayang.', group: 'Monitoring', icon: MonitorPlay, roles: ['ADMIN', 'KOORDINATOR'] },
+  { id: 'laporan', label: 'Laporan', shortLabel: 'Laporan', subtitle: 'Pratinjau dan unduh 7 format laporan operasional dalam bentuk Excel atau PDF.', group: 'Monitoring', icon: FileBarChart2, roles: ['ADMIN', 'KOORDINATOR'] },
+  { id: 'audit', label: 'Audit Log', shortLabel: 'Audit', subtitle: 'Jejak riwayat perubahan data dan keputusan penting secara kronologis.', group: 'Sistem', icon: History, roles: ['ADMIN', 'KOORDINATOR'] },
+  { id: 'pengguna', label: 'Pengguna', shortLabel: 'Pengguna', subtitle: 'Kelola akun Admin, Koordinator, dan Petugas Lapangan beserta reset PIN keamanan.', group: 'Sistem', icon: Users, roles: ['ADMIN'] },
+  { id: 'setelan', label: 'Setelan', shortLabel: 'Setelan', subtitle: 'Atur parameter operasional, koneksi backend Apps Script, dan salin kode Code.gs.', group: 'Sistem', icon: Settings, roles: ['ADMIN'] },
 ];
 
 interface AppShellProps {
@@ -347,7 +348,34 @@ export const AppShell: React.FC<AppShellProps> = ({
         )}
 
         <main className="flex-1 px-4 py-5 lg:px-8 lg:py-7 main-safe-pb max-w-[1440px] w-full mx-auto">
-          <div key={active} className="animate-page-in">
+          <div key={active} className="animate-page-in space-y-5">
+            {active !== 'beranda' && activeItem && (() => {
+              const PageIcon = activeItem.icon;
+              const pageTitle =
+                activeItem.id === 'tugas' && user.peran === 'PETUGAS'
+                  ? 'Tugas Saya'
+                  : activeItem.label;
+              return (
+                <div className="rounded-2xl tj-card px-5 py-4 sm:px-6 sm:py-5 flex items-center gap-4">
+                  <span className="h-11 w-11 sm:h-12 sm:w-12 rounded-xl bg-gradient-to-br from-[#092E57] to-[#0077C8] text-white flex items-center justify-center shrink-0 shadow-[0_6px_16px_rgba(9,46,87,0.18)]">
+                    <PageIcon className="h-5 w-5" aria-hidden="true" />
+                  </span>
+                  <div className="min-w-0">
+                    <p className="text-[11px] font-medium text-slate-400 flex items-center gap-1.5">
+                      <span>{APP_META.shortName}</span>
+                      <span aria-hidden="true">/</span>
+                      <span>{activeItem.group}</span>
+                    </p>
+                    <h2 className="text-lg sm:text-xl font-bold text-slate-900 tracking-tight truncate">
+                      {pageTitle}
+                    </h2>
+                    <p className="text-xs text-slate-500 mt-0.5 line-clamp-2">
+                      {activeItem.subtitle}
+                    </p>
+                  </div>
+                </div>
+              );
+            })()}
             {children}
           </div>
         </main>

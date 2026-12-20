@@ -5,6 +5,8 @@ import { apiCall, setSessionToken } from '../lib/api';
 import type { UserProfile } from '../types';
 import { PWAInstallButton } from './PWAInstallButton';
 
+import loginCorridorImage from '../assets/images/login_transit_corridor_1797753778688.jpg';
+
 interface LoginViewProps {
   onSuccess: (user: UserProfile, token: string) => void;
 }
@@ -67,46 +69,53 @@ export const LoginView: React.FC<LoginViewProps> = ({ onSuccess }) => {
 
   return (
     <div className="min-h-[100dvh] bg-[#EEF2F6] grid grid-cols-1 lg:grid-cols-12 items-stretch">
-      {/* Panel Brand Transjakarta */}
-      <aside className="relative lg:col-span-6 tj-hero text-white overflow-hidden flex flex-col justify-between p-8 pt-[max(2rem,env(safe-area-inset-top,0px))] sm:p-12 lg:p-16">
-        {/* Garis koridor geometris halus mengikuti identitas visual transportasi */}
-        <svg
+      {/* Panel Visual Arsitektural Transjakarta */}
+      <aside className="relative lg:col-span-6 tj-hero text-white overflow-hidden flex flex-col justify-between p-7 pt-[max(2rem,env(safe-area-inset-top,0px))] sm:p-12 lg:p-14 min-h-[270px] lg:min-h-[100dvh]">
+        <img
+          src={loginCorridorImage}
+          alt="Koridor halte Transjakarta saat senja dengan latar gedung Jakarta"
+          referrerPolicy="no-referrer"
+          className="absolute inset-0 h-full w-full object-cover object-center"
+          onError={(e) => {
+            e.currentTarget.style.display = 'none';
+          }}
+        />
+        <div
           aria-hidden="true"
-          viewBox="0 0 600 600"
-          className="pointer-events-none absolute -right-24 -bottom-24 w-[480px] h-[480px] opacity-[0.09]"
-          fill="none"
-        >
-          <circle cx="300" cy="300" r="210" stroke="white" strokeWidth="26" />
-          <path d="M120 430 L470 140" stroke="#00A6E6" strokeWidth="22" strokeLinecap="round" />
-          <path d="M160 490 Q300 410 495 195" stroke="#F47920" strokeWidth="14" strokeLinecap="round" />
-        </svg>
+          className="absolute inset-0 bg-gradient-to-b from-[#061C38]/88 via-[#07264B]/58 to-[#061C38]/92"
+        />
 
         <div className="relative z-10 flex items-center justify-between gap-4">
           <div className="flex items-center gap-3.5">
-            <img
-              src={APP_META.appLogoUrl}
-              alt="Logo Branding Bus Transjakarta"
-              className="h-12 w-12 sm:h-14 sm:w-14 object-contain rounded-xl bg-white/10 p-1"
-              referrerPolicy="no-referrer"
-            />
+            <div className="h-12 w-12 sm:h-14 sm:w-14 rounded-2xl bg-white/14 backdrop-blur-md border border-white/20 p-1.5 flex items-center justify-center shrink-0">
+              <img
+                src={APP_META.appLogoUrl}
+                alt="Logo Branding Bus Transjakarta"
+                className="h-full w-full object-contain"
+                referrerPolicy="no-referrer"
+              />
+            </div>
             <div className="leading-tight">
-              <p className="text-sm font-semibold tracking-wide text-white">
+              <p className="text-sm font-bold tracking-tight text-white">
                 {APP_META.shortName}
               </p>
-              <p className="text-xs text-sky-200">{APP_META.organization}</p>
+              <p className="text-xs text-sky-200/90">{APP_META.organization}</p>
             </div>
           </div>
           <div className="lg:hidden">
-            <PWAInstallButton variant="subtle" className="!border-white/30 !bg-white/10 !text-white hover:!bg-white/20 !text-xs !px-3" />
+            <PWAInstallButton
+              variant="subtle"
+              className="!border-white/30 !bg-white/14 !backdrop-blur-md !text-white hover:!bg-white/22 !text-xs !px-3"
+            />
           </div>
         </div>
 
-        <div className="relative z-10 my-10 lg:my-0 max-w-lg">
+        <div className="relative z-10 my-8 lg:my-0 max-w-lg">
           <p className="text-xs font-medium tracking-wide text-sky-200 mb-3">
             Sistem Operasional Layanan Bisnis
           </p>
           <h1
-            className="text-2xl sm:text-4xl font-bold tracking-tight text-white leading-tight"
+            className="text-2xl sm:text-4xl font-bold tracking-tight text-white leading-[1.15]"
             style={{ textWrap: 'balance' }}
           >
             {APP_META.fullName}
@@ -117,21 +126,21 @@ export const LoginView: React.FC<LoginViewProps> = ({ onSuccess }) => {
           </p>
         </div>
 
-        <div className="relative z-10 hidden lg:flex items-center gap-3 text-xs text-sky-200/90">
+        <div className="relative z-10 hidden lg:flex items-center flex-wrap gap-x-4 gap-y-2 pt-5 border-t border-white/18 text-xs font-medium text-sky-100/90">
           <span>Pemasangan</span>
-          <span aria-hidden="true">·</span>
+          <span aria-hidden="true" className="text-sky-300/60">·</span>
           <span>Pemantauan Tayang</span>
-          <span aria-hidden="true">·</span>
+          <span aria-hidden="true" className="text-sky-300/60">·</span>
           <span>Pelepasan</span>
-          <span aria-hidden="true">·</span>
+          <span aria-hidden="true" className="text-sky-300/60">·</span>
           <span>Berita Acara Digital</span>
         </div>
       </aside>
 
       {/* Panel Formulir Login */}
-      <main className="lg:col-span-6 flex flex-col justify-center px-6 pt-10 pb-[max(2.5rem,env(safe-area-inset-bottom,0px))] sm:px-12 lg:px-16 bg-white lg:bg-transparent">
-        <div className="w-full max-w-md mx-auto lg:bg-white lg:border lg:border-slate-200/90 lg:rounded-2xl lg:p-10 lg:shadow-[0_12px_36px_rgba(9,46,87,0.08)]">
-          <div className="flex items-start justify-between gap-4 mb-8">
+      <main className="lg:col-span-6 flex flex-col justify-center px-5 pt-8 pb-[max(2.5rem,env(safe-area-inset-bottom,0px))] sm:px-12 lg:px-16">
+        <div className="w-full max-w-md mx-auto bg-white border border-slate-200/90 rounded-2xl p-6 sm:p-10 shadow-[0_18px_48px_rgba(9,46,87,0.08)]">
+          <div className="flex items-start justify-between gap-4 mb-7">
             <div>
               <h2 className="text-xl sm:text-2xl font-bold text-slate-900 tracking-tight">
                 Masuk ke Akun
@@ -140,7 +149,9 @@ export const LoginView: React.FC<LoginViewProps> = ({ onSuccess }) => {
                 Gunakan username dan PIN 6 digit yang diberikan Admin.
               </p>
             </div>
-            <Lock className="h-5 w-5 text-[#005EA8] shrink-0 mt-1" aria-hidden="true" />
+            <span className="h-10 w-10 rounded-xl bg-[#005EA8]/10 text-[#005EA8] flex items-center justify-center shrink-0">
+              <Lock className="h-5 w-5" aria-hidden="true" />
+            </span>
           </div>
 
           <form onSubmit={handleSubmit} className="space-y-5" noValidate>
@@ -163,7 +174,7 @@ export const LoginView: React.FC<LoginViewProps> = ({ onSuccess }) => {
                   if (error) setError('');
                 }}
                 placeholder="Contoh: koordinator"
-                className="w-full rounded-lg border border-slate-300 bg-white px-3.5 py-2.5 text-sm text-slate-900 placeholder:text-slate-400 focus:border-[#005EA8] min-h-[46px]"
+                className="w-full rounded-xl border border-slate-300 bg-slate-50/50 focus:bg-white px-4 py-2.5 text-sm text-slate-900 placeholder:text-slate-400 min-h-[46px]"
               />
             </div>
 
@@ -184,12 +195,12 @@ export const LoginView: React.FC<LoginViewProps> = ({ onSuccess }) => {
                   value={pin}
                   onChange={handlePinChange}
                   placeholder="••••••"
-                  className="w-full rounded-lg border border-slate-300 bg-white px-3.5 py-2.5 pr-12 text-base font-mono tracking-[0.4em] text-slate-900 placeholder:tracking-normal placeholder:text-slate-400 focus:border-[#005EA8] min-h-[46px] tabular-nums"
+                  className="w-full rounded-xl border border-slate-300 bg-slate-50/50 focus:bg-white px-4 py-2.5 pr-12 text-base font-mono tracking-[0.4em] text-slate-900 placeholder:tracking-normal placeholder:text-slate-400 min-h-[46px] tabular-nums"
                 />
                 <button
                   type="button"
                   onClick={() => setShowPin((v) => !v)}
-                  className="absolute right-1.5 top-1/2 -translate-y-1/2 rounded-md p-2 text-slate-500 hover:bg-slate-100 hover:text-slate-900 min-h-[40px] min-w-[40px] flex items-center justify-center"
+                  className="absolute right-1.5 top-1/2 -translate-y-1/2 rounded-lg p-2 text-slate-500 hover:bg-slate-100 hover:text-slate-900 min-h-[40px] min-w-[40px] flex items-center justify-center"
                   aria-label={showPin ? 'Sembunyikan PIN' : 'Tampilkan PIN'}
                 >
                   {showPin ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
@@ -203,7 +214,7 @@ export const LoginView: React.FC<LoginViewProps> = ({ onSuccess }) => {
             {error && (
               <div
                 role="alert"
-                className="rounded-lg border border-red-200 bg-red-50 px-3.5 py-2.5 text-sm text-red-800"
+                className="rounded-xl border border-red-200 bg-red-50 px-3.5 py-2.5 text-sm text-red-800"
               >
                 {error}
               </div>
@@ -212,7 +223,7 @@ export const LoginView: React.FC<LoginViewProps> = ({ onSuccess }) => {
             <button
               type="submit"
               disabled={loading}
-              className="w-full inline-flex items-center justify-center gap-2 rounded-lg bg-[#005EA8] px-4 py-3 text-sm font-semibold text-white hover:bg-[#0B3A6E] disabled:opacity-60 transition-colors min-h-[48px]"
+              className="w-full inline-flex items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-[#092E57] to-[#005EA8] px-4 py-3 text-sm font-semibold text-white hover:brightness-110 disabled:opacity-60 transition-all min-h-[48px] shadow-[0_8px_20px_rgba(9,46,87,0.2)]"
             >
               <span>{loading ? 'Memverifikasi...' : 'Masuk'}</span>
               {!loading && <ArrowRight className="h-4 w-4" aria-hidden="true" />}
@@ -233,7 +244,7 @@ export const LoginView: React.FC<LoginViewProps> = ({ onSuccess }) => {
                 <code className="font-mono text-slate-700">src/config.ts</code> masih kosong.
                 Pilih akun contoh berikut untuk mencoba aplikasi dengan data di memori:
               </p>
-              <div className="divide-y divide-slate-100 rounded-lg border border-slate-200 bg-slate-50">
+              <div className="divide-y divide-slate-100 rounded-xl border border-slate-200 bg-slate-50 overflow-hidden">
                 {DEMO_ACCOUNTS.map((acct) => (
                   <button
                     key={acct.username}
