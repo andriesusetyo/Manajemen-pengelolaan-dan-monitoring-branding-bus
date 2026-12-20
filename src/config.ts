@@ -1,7 +1,7 @@
 // Konfigurasi aplikasi utama.
 // Biarkan API_URL kosong untuk menjalankan Mode Demo (data contoh di memori).
 // Isi dengan URL Web App Google Apps Script setelah deploy (contoh: "https://script.google.com/macros/s/XXXX/exec").
-export const API_URL = '';
+export const API_URL = 'https://script.google.com/macros/s/AKfycbw_hL1tIDleLmLzbiTlWaoQkSy0lShuHmsEihZiVT3KSRylTE4kO0ayaH2vnfD7YZYY3g/exec';
 
 export const APP_META = {
   fullName: 'Manajemen Pengelolaan dan Monitoring Branding Busa',
