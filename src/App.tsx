@@ -310,7 +310,7 @@ export default function App() {
   if (user.wajib_ganti_pin) {
     return (
       <>
-        <div className="min-h-screen bg-[#F4F7FA]" />
+        <div className="min-h-[100dvh] bg-[#EEF2F6]" />
         <ChangePinModal
           user={user}
           forced
@@ -325,7 +325,7 @@ export default function App() {
   // Memuat bootstrap pertama kali
   if (!bootstrap) {
     return (
-      <div className="min-h-screen bg-[#F4F7FA] flex flex-col items-center justify-center p-6 text-center">
+      <div className="min-h-[100dvh] bg-[#EEF2F6] flex flex-col items-center justify-center p-6 text-center modal-safe-pad">
         <div className="h-10 w-10 rounded-full border-3 border-[#005EA8]/20 border-t-[#005EA8] animate-spin mb-4" />
         <p className="text-sm font-semibold text-slate-900">Menyiapkan data Branding Armada...</p>
         <p className="text-xs text-slate-500 mt-1">

@@ -1096,7 +1096,7 @@ export const TayangView: React.FC<TayangViewProps> = ({ data, onPatch, onNotify 
 
       {/* Modal Tahan Tayang */}
       {holdTarget && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/55 p-4">
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/55 modal-safe-pad">
           <div className="w-full max-w-md rounded-2xl border border-slate-200 bg-white shadow-xl overflow-hidden">
             <div className="px-5 py-3.5 border-b border-slate-200 flex items-center justify-between">
               <h3 className="text-sm font-bold text-slate-900">Tahan Tayang — {holdTarget.tanggal}</h3>
@@ -1130,7 +1130,7 @@ export const TayangView: React.FC<TayangViewProps> = ({ data, onPatch, onNotify 
 
       {/* Modal Perpanjang */}
       {extendTarget && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/55 p-4">
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/55 modal-safe-pad">
           <div className="w-full max-w-md rounded-2xl border border-slate-200 bg-white shadow-xl overflow-hidden">
             <div className="px-5 py-3.5 border-b border-slate-200 flex items-center justify-between">
               <h3 className="text-sm font-bold text-slate-900">Perpanjang Tayang — {extendTarget.nomorBody}</h3>
@@ -1163,7 +1163,7 @@ export const TayangView: React.FC<TayangViewProps> = ({ data, onPatch, onNotify 
 
       {/* Modal Stop */}
       {stopTarget && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/55 p-4">
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/55 modal-safe-pad">
           <div className="w-full max-w-md rounded-2xl border border-slate-200 bg-white shadow-xl overflow-hidden">
             <div className="px-5 py-3.5 border-b border-slate-200 flex items-center justify-between">
               <h3 className="text-sm font-bold text-slate-900">Stop Tayang — {stopTarget.nomorBody}</h3>
@@ -1197,7 +1197,7 @@ export const TayangView: React.FC<TayangViewProps> = ({ data, onPatch, onNotify 
 
       {/* Modal Ganti Bus Aktif */}
       {replaceTarget && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/55 p-4">
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/55 modal-safe-pad">
           <div className="w-full max-w-md rounded-2xl border border-slate-200 bg-white shadow-xl overflow-hidden">
             <div className="px-5 py-3.5 border-b border-slate-200 flex items-center justify-between">
               <h3 className="text-sm font-bold text-slate-900">Ganti Bus Aktif — {replaceTarget.nomorBody}</h3>

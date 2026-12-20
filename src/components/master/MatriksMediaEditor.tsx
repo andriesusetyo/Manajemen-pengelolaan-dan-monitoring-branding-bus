@@ -2,7 +2,7 @@ import React, { useMemo, useState } from 'react';
 import { Check, Copy, Save, RotateCcw } from 'lucide-react';
 import type { MasterDataMap, MatriksMedia } from '../../types';
 import { apiCall } from '../../lib/api';
-import { MEDIA_KATEGORI_LABEL } from '../../lib/utils';
+import { formatMediaKategori } from '../../lib/utils';
 
 interface MatriksMediaEditorProps {
   master: MasterDataMap;
@@ -216,7 +216,7 @@ export const MatriksMediaEditor: React.FC<MatriksMediaEditorProps> = ({
                   <th key={m.id} className="py-3 px-3 text-center min-w-[115px]">
                     <div className="text-slate-900">{m.nama}</div>
                     <div className="text-[11px] font-normal text-slate-400">
-                      {MEDIA_KATEGORI_LABEL[m.kategori] || m.kategori}
+                      {formatMediaKategori(m.kategori)}
                       {m.eksklusif ? ' · Eksklusif' : ''}
                     </div>
                   </th>

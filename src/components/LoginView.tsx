@@ -66,9 +66,9 @@ export const LoginView: React.FC<LoginViewProps> = ({ onSuccess }) => {
   };
 
   return (
-    <div className="min-h-screen bg-[#F4F7FA] grid grid-cols-1 lg:grid-cols-12 items-stretch">
+    <div className="min-h-[100dvh] bg-[#EEF2F6] grid grid-cols-1 lg:grid-cols-12 items-stretch">
       {/* Panel Brand Transjakarta */}
-      <aside className="relative lg:col-span-6 bg-[#0F4880] text-white overflow-hidden flex flex-col justify-between p-8 sm:p-12 lg:p-16">
+      <aside className="relative lg:col-span-6 tj-hero text-white overflow-hidden flex flex-col justify-between p-8 pt-[max(2rem,env(safe-area-inset-top,0px))] sm:p-12 lg:p-16">
         {/* Garis koridor geometris halus mengikuti identitas visual transportasi */}
         <svg
           aria-hidden="true"
@@ -129,8 +129,8 @@ export const LoginView: React.FC<LoginViewProps> = ({ onSuccess }) => {
       </aside>
 
       {/* Panel Formulir Login */}
-      <main className="lg:col-span-6 flex flex-col justify-center px-6 py-10 sm:px-12 lg:px-16 bg-white lg:bg-[#F4F7FA]">
-        <div className="w-full max-w-md mx-auto lg:bg-white lg:border lg:border-slate-200 lg:rounded-2xl lg:p-10 lg:shadow-xs">
+      <main className="lg:col-span-6 flex flex-col justify-center px-6 pt-10 pb-[max(2.5rem,env(safe-area-inset-bottom,0px))] sm:px-12 lg:px-16 bg-white lg:bg-transparent">
+        <div className="w-full max-w-md mx-auto lg:bg-white lg:border lg:border-slate-200/90 lg:rounded-2xl lg:p-10 lg:shadow-[0_12px_36px_rgba(9,46,87,0.08)]">
           <div className="flex items-start justify-between gap-4 mb-8">
             <div>
               <h2 className="text-xl sm:text-2xl font-bold text-slate-900 tracking-tight">

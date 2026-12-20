@@ -74,6 +74,25 @@ export const MEDIA_KATEGORI_LABEL: Record<string, string> = {
   AUDIO_VIDEO: 'Audio / Video',
 };
 
+export const DEFAULT_MEDIA_KATEGORIS = ['FULL_BODY', 'INTERIOR', 'AUDIO_VIDEO'] as const;
+
+export function formatMediaKategori(value: unknown): string {
+  const raw = String(value ?? '').trim();
+  if (!raw) return '-';
+  if (MEDIA_KATEGORI_LABEL[raw]) return MEDIA_KATEGORI_LABEL[raw];
+  const upper = raw.toUpperCase();
+  if (MEDIA_KATEGORI_LABEL[upper]) return MEDIA_KATEGORI_LABEL[upper];
+  // Jika tersimpan sebagai KODE_HURUF_BESAR, tampilkan menjadi Title Case yang rapi
+  if (/^[A-Z0-9_]+$/.test(raw)) {
+    return raw
+      .split('_')
+      .filter(Boolean)
+      .map((w) => w.charAt(0) + w.slice(1).toLowerCase())
+      .join(' ');
+  }
+  return raw;
+}
+
 export const ALASAN_KATEGORI_LABEL: Record<string, string> = {
   JADWAL: 'Jadwal',
   GANTI_BUS: 'Ganti Bus',

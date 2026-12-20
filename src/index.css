@@ -4,22 +4,32 @@
   --font-sans: "Plus Jakarta Sans", ui-sans-serif, system-ui, -apple-system, sans-serif;
   --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
 
+  --color-tj-midnight: #092E57;
   --color-tj-navy: #0B3A6E;
   --color-tj-deep: #0F4880;
   --color-tj-blue: #005EA8;
   --color-tj-bright: #0077C8;
   --color-tj-sky: #00A6E6;
   --color-tj-orange: #F47920;
-  --color-tj-canvas: #F4F7FA;
+  --color-tj-canvas: #EEF2F6;
 }
 
 @layer base {
-  html,
+  html {
+    background-color: #EEF2F6;
+    -webkit-text-size-adjust: 100%;
+  }
+
   body {
     font-family: var(--font-sans);
-    background-color: #F4F7FA;
+    background-color: #EEF2F6;
+    background-image:
+      radial-gradient(ellipse 900px 420px at 85% -80px, rgba(0, 119, 200, 0.08), transparent 70%),
+      radial-gradient(ellipse 700px 360px at 15% -60px, rgba(11, 58, 110, 0.06), transparent 65%);
+    background-attachment: fixed;
     color: #0F172A;
     -webkit-tap-highlight-color: transparent;
+    overflow-x: hidden;
   }
 
   button,
@@ -32,18 +42,125 @@
       outline-offset: 2px;
     }
   }
+
+  input:not([type="checkbox"]):not([type="radio"]):not([type="file"]),
+  select,
+  textarea {
+    transition: border-color 150ms cubic-bezier(0.16, 1, 0.3, 1),
+      box-shadow 150ms cubic-bezier(0.16, 1, 0.3, 1);
+  }
+
+  input:not([type="checkbox"]):not([type="radio"]):not([type="file"]):focus,
+  select:focus,
+  textarea:focus {
+    border-color: #005EA8;
+    box-shadow: 0 0 0 3px rgba(0, 94, 168, 0.12);
+    outline: none;
+  }
 }
 
 .tabular-nums {
   font-variant-numeric: tabular-nums;
 }
 
-.pb-safe {
-  padding-bottom: env(safe-area-inset-bottom, 0px);
-}
-
+/* Safe-area utilities agar UI tidak terhalang gesture bar / tombol navigasi bawaan HP */
 .pt-safe {
   padding-top: env(safe-area-inset-top, 0px);
+}
+
+.pb-safe {
+  padding-bottom: max(0.75rem, env(safe-area-inset-bottom, 0px));
+}
+
+.pb-safe-nav {
+  padding-bottom: max(0.625rem, env(safe-area-inset-bottom, 0px));
+}
+
+.main-safe-pb {
+  padding-bottom: calc(5.5rem + max(0.75rem, env(safe-area-inset-bottom, 0px)));
+}
+
+@media (min-width: 1024px) {
+  .main-safe-pb {
+    padding-bottom: 2.5rem;
+  }
+}
+
+.modal-safe-pad {
+  padding-top: max(1rem, env(safe-area-inset-top, 0px));
+  padding-bottom: max(1rem, env(safe-area-inset-bottom, 0px));
+  padding-left: max(1rem, env(safe-area-inset-left, 0px));
+  padding-right: max(1rem, env(safe-area-inset-right, 0px));
+}
+
+.toast-safe-pos {
+  bottom: calc(4.9rem + max(0.625rem, env(safe-area-inset-bottom, 0px)));
+}
+
+@media (min-width: 640px) {
+  .toast-safe-pos {
+    bottom: 1.5rem;
+  }
+}
+
+/* Identitas permukaan dashboard eksekutif */
+.tj-sidebar {
+  background: linear-gradient(180deg, #092E57 0%, #0D3D70 55%, #082749 100%);
+}
+
+.tj-hero {
+  background: linear-gradient(125deg, #092E57 0%, #0B4A88 55%, #0072BC 100%);
+}
+
+.tj-card {
+  background-color: #FFFFFF;
+  border: 1px solid #DDE5EE;
+  box-shadow: 0 1px 2px rgba(9, 46, 87, 0.04), 0 6px 18px rgba(9, 46, 87, 0.03);
+}
+
+.tj-card-interactive {
+  background-color: #FFFFFF;
+  border: 1px solid #DDE5EE;
+  box-shadow: 0 1px 2px rgba(9, 46, 87, 0.04);
+  transition: transform 160ms cubic-bezier(0.16, 1, 0.3, 1),
+    border-color 160ms cubic-bezier(0.16, 1, 0.3, 1),
+    box-shadow 160ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.tj-card-interactive:hover {
+  transform: translateY(-2px);
+  border-color: rgba(0, 94, 168, 0.35);
+  box-shadow: 0 8px 22px rgba(9, 46, 87, 0.08);
+}
+
+/* Elevasi seragam & tampilan lebih tajam untuk panel putih di seluruh halaman operasional */
+main .rounded-xl.bg-white.border.border-slate-200,
+main .rounded-2xl.bg-white.border.border-slate-200 {
+  border-color: #DCE4EE;
+  box-shadow: 0 1px 2px rgba(9, 46, 87, 0.04), 0 4px 14px rgba(9, 46, 87, 0.025);
+}
+
+main table thead tr {
+  background: linear-gradient(180deg, #F8FAFC 0%, #F1F5F9 100%);
+}
+
+main table tbody tr {
+  transition: background-color 120ms ease;
+}
+
+@keyframes pageFadeIn {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.animate-page-in {
+  animation: pageFadeIn 200ms cubic-bezier(0.16, 1, 0.3, 1) both;
 }
 
 /* Custom subtle scrollbars for wide master data tables */
@@ -57,12 +174,12 @@
 }
 
 ::-webkit-scrollbar-thumb {
-  background: #CBD5E1;
+  background: #C3D0DF;
   border-radius: 3px;
 }
 
 ::-webkit-scrollbar-thumb:hover {
-  background: #94A3B8;
+  background: #94A8BF;
 }
 
 @media (prefers-reduced-motion: reduce) {

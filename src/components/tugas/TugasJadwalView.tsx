@@ -632,7 +632,7 @@ export const TugasJadwalView: React.FC<TugasJadwalViewProps> = ({
 
       {/* Modal Buat Tugas */}
       {showCreate && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4 backdrop-blur-xs">
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/55 modal-safe-pad backdrop-blur-xs">
           <div className="w-full max-w-md rounded-2xl border border-slate-200 bg-white shadow-xl overflow-hidden">
             <div className="px-6 py-4 border-b border-slate-200 flex items-center justify-between">
               <h3 className="text-base font-bold text-slate-900">Jadwalkan Tugas Lapangan</h3>
@@ -708,7 +708,7 @@ export const TugasJadwalView: React.FC<TugasJadwalViewProps> = ({
 
       {/* Modal Penjadwalan Ulang (Wajib Alasan) */}
       {rescheduleTarget && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4 backdrop-blur-xs">
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/55 modal-safe-pad backdrop-blur-xs">
           <div className="w-full max-w-md rounded-2xl border border-slate-200 bg-white shadow-xl overflow-hidden">
             <div className="px-6 py-4 border-b border-slate-200 flex items-center justify-between">
               <h3 className="text-base font-bold text-slate-900">Jadwal Ulang Tugas</h3>
@@ -767,7 +767,7 @@ export const TugasJadwalView: React.FC<TugasJadwalViewProps> = ({
 
       {/* Modal Ganti Bus Pra-Aktif (Wajib Alasan GANTI_BUS) */}
       {swapTarget && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4 backdrop-blur-xs">
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/55 modal-safe-pad backdrop-blur-xs">
           <div className="w-full max-w-md rounded-2xl border border-slate-200 bg-white shadow-xl overflow-hidden">
             <div className="px-6 py-4 border-b border-slate-200 flex items-center justify-between">
               <h3 className="text-base font-bold text-slate-900">Ganti Nomor Body (Pra-Aktif)</h3>
@@ -817,7 +817,7 @@ export const TugasJadwalView: React.FC<TugasJadwalViewProps> = ({
 
       {/* Modal Catat Kunjungan Gagal */}
       {failTarget && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4 backdrop-blur-xs">
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/55 modal-safe-pad backdrop-blur-xs">
           <div className="w-full max-w-md rounded-2xl border border-slate-200 bg-white shadow-xl overflow-hidden">
             <div className="px-6 py-4 border-b border-slate-200 flex items-center justify-between">
               <h3 className="text-base font-bold text-slate-900">Catat Kunjungan Gagal</h3>
@@ -859,7 +859,7 @@ export const TugasJadwalView: React.FC<TugasJadwalViewProps> = ({
 
       {/* Modal Riwayat Jadwal & Kunjungan Gagal */}
       {historyTarget && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4 backdrop-blur-xs">
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/55 modal-safe-pad backdrop-blur-xs">
           <div className="w-full max-w-lg rounded-2xl border border-slate-200 bg-white shadow-xl overflow-hidden">
             <div className="px-6 py-4 border-b border-slate-200 flex items-center justify-between">
               <h3 className="text-base font-bold text-slate-900">

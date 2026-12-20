@@ -2,7 +2,7 @@ import React, { useMemo, useState } from 'react';
 import { Search } from 'lucide-react';
 import type { BarisOrder, MasterDataMap, OrderRecord, UnitMedia } from '../../types';
 import { calcAvailability } from '../../lib/availability';
-import { MEDIA_KATEGORI_LABEL } from '../../lib/utils';
+import { formatMediaKategori } from '../../lib/utils';
 import { BodyNumberPicker } from './BodyNumberPicker';
 
 interface KetersediaanViewProps {
@@ -150,7 +150,7 @@ export const KetersediaanView: React.FC<KetersediaanViewProps> = ({
                   <th key={m.id} className="py-3 px-3 text-center min-w-[110px]">
                     <div className="text-slate-900">{m.nama}</div>
                     <div className="text-[11px] font-normal text-slate-400">
-                      {MEDIA_KATEGORI_LABEL[m.kategori] || m.kategori}
+                      {formatMediaKategori(m.kategori)}
                     </div>
                   </th>
                 ))}

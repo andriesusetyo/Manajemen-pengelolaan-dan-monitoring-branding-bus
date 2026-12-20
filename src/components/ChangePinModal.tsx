@@ -55,8 +55,8 @@ export const ChangePinModal: React.FC<ChangePinModalProps> = ({
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 p-4 backdrop-blur-xs">
-      <div className="w-full max-w-md rounded-2xl border border-slate-200 bg-white p-6 sm:p-8 shadow-xl">
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 modal-safe-pad backdrop-blur-xs">
+      <div className="w-full max-w-md max-h-[calc(100dvh-2rem-env(safe-area-inset-top,0px)-env(safe-area-inset-bottom,0px))] overflow-y-auto rounded-2xl border border-slate-200 bg-white p-6 sm:p-8 shadow-2xl">
         <div className="flex items-start gap-3 mb-5">
           <ShieldAlert className="h-6 w-6 text-[#F47920] shrink-0 mt-0.5" aria-hidden="true" />
           <div>

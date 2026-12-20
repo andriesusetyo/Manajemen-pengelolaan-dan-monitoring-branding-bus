@@ -810,10 +810,11 @@ export const EksekusiTugasModal: React.FC<EksekusiTugasModalProps> = ({
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex flex-col bg-[#F4F7FA] lg:bg-slate-900/55 lg:items-center lg:justify-center lg:p-4">
-      <div className="w-full h-full lg:h-auto lg:max-h-[92vh] lg:max-w-4xl bg-white lg:rounded-2xl lg:border lg:border-slate-200 lg:shadow-2xl flex flex-col overflow-hidden">
+    <div className="fixed inset-0 z-50 flex flex-col bg-[#EEF2F6] lg:bg-slate-900/55 lg:items-center lg:justify-center lg:p-4">
+      <div className="w-full h-[100dvh] lg:h-auto lg:max-h-[92vh] lg:max-w-4xl bg-white lg:rounded-2xl lg:border lg:border-slate-200 lg:shadow-2xl flex flex-col overflow-hidden">
         {/* Header */}
-        <header className="px-4 sm:px-6 py-3.5 border-b border-slate-200 bg-white flex items-center justify-between gap-3 shrink-0">
+        <header className="pt-safe border-b border-slate-200 bg-white shrink-0">
+          <div className="px-4 sm:px-6 py-3.5 flex items-center justify-between gap-3">
           <div className="min-w-0">
             <div className="flex items-center gap-2">
               <span className="font-mono text-sm font-bold text-[#0F4880]">{armada?.nomor_body || '-'}</span>
@@ -836,6 +837,7 @@ export const EksekusiTugasModal: React.FC<EksekusiTugasModalProps> = ({
           >
             <X className="h-5 w-5" />
           </button>
+          </div>
         </header>
 
         {/* Peringatan Revisi jika BA sebelumnya ditolak */}
@@ -1580,7 +1582,7 @@ export const EksekusiTugasModal: React.FC<EksekusiTugasModalProps> = ({
         </div>
 
         {/* Footer navigasi */}
-        <footer className="px-4 sm:px-6 py-3 border-t border-slate-200 bg-white flex items-center justify-between gap-3 shrink-0 pb-safe">
+        <footer className="px-4 sm:px-6 pt-3 pb-safe border-t border-slate-200 bg-white shadow-[0_-4px_16px_rgba(15,23,42,0.05)] flex items-center justify-between gap-3 shrink-0">
           <button
             type="button"
             onClick={() => (step === 1 ? onClose() : setStep((s) => (s - 1) as WizardStep))}
@@ -1613,7 +1615,7 @@ export const EksekusiTugasModal: React.FC<EksekusiTugasModalProps> = ({
 
       {/* Modal Buka Kunci Tanda Tangan (Wajib Alasan REVISI_BA) */}
       {showUnlock && (
-        <div className="fixed inset-0 z-[60] flex items-center justify-center bg-slate-900/60 p-4">
+        <div className="fixed inset-0 z-[60] flex items-center justify-center bg-slate-900/60 modal-safe-pad">
           <div className="w-full max-w-md rounded-2xl border border-slate-200 bg-white shadow-xl overflow-hidden">
             <div className="px-5 py-3.5 border-b border-slate-200 flex items-center justify-between">
               <h3 className="text-sm font-bold text-slate-900">Buka Kunci untuk Revisi BA</h3>

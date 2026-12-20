@@ -281,7 +281,7 @@ export const PersetujuanBAView: React.FC<PersetujuanBAViewProps> = ({
 
       {/* Modal Pratinjau Detail & PDF BA */}
       {selectedBA && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/55 p-4 backdrop-blur-xs">
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/55 modal-safe-pad backdrop-blur-xs">
           <div className="w-full max-w-4xl max-h-[92vh] rounded-2xl border border-slate-200 bg-white shadow-2xl flex flex-col overflow-hidden">
             <div className="px-6 py-4 border-b border-slate-200 flex items-center justify-between gap-3">
               <div>
@@ -445,7 +445,7 @@ export const PersetujuanBAView: React.FC<PersetujuanBAViewProps> = ({
 
       {/* Modal Konfirmasi Persetujuan */}
       {approveTarget && (
-        <div className="fixed inset-0 z-[60] flex items-center justify-center bg-slate-900/60 p-4">
+        <div className="fixed inset-0 z-[60] flex items-center justify-center bg-slate-900/60 modal-safe-pad">
           <div className="w-full max-w-md rounded-2xl border border-slate-200 bg-white shadow-xl overflow-hidden">
             <div className="px-5 py-3.5 border-b border-slate-200 flex items-center justify-between">
               <h3 className="text-sm font-bold text-slate-900">Setujui Berita Acara</h3>
@@ -486,7 +486,7 @@ export const PersetujuanBAView: React.FC<PersetujuanBAViewProps> = ({
 
       {/* Modal Tolak / Minta Revisi (Wajib Alasan REVISI_BA) */}
       {rejectTarget && (
-        <div className="fixed inset-0 z-[60] flex items-center justify-center bg-slate-900/60 p-4">
+        <div className="fixed inset-0 z-[60] flex items-center justify-center bg-slate-900/60 modal-safe-pad">
           <div className="w-full max-w-md rounded-2xl border border-slate-200 bg-white shadow-xl overflow-hidden">
             <div className="px-5 py-3.5 border-b border-slate-200 flex items-center justify-between">
               <h3 className="text-sm font-bold text-slate-900">Kembalikan BA untuk Revisi</h3>

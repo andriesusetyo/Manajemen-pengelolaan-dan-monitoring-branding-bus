@@ -1,6 +1,6 @@
 export type UserRole = 'ADMIN' | 'KOORDINATOR' | 'PETUGAS';
 
-export type MediaKategori = 'FULL_BODY' | 'INTERIOR' | 'AUDIO_VIDEO';
+export type MediaKategori = string;
 
 export type AlasanKategori =
   | 'JADWAL'

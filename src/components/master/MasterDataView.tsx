@@ -1,5 +1,5 @@
 import React, { useMemo, useState } from 'react';
-import { Plus, Search, Upload, Pencil, Trash2, Power, X } from 'lucide-react';
+import { Plus, Search, Upload, Pencil, Trash2, Power, X, Tags } from 'lucide-react';
 import type {
   AlasanKategori,
   BarisOrder,
@@ -10,7 +10,12 @@ import type {
   UnitMedia,
 } from '../../types';
 import { apiCall } from '../../lib/api';
-import { ALASAN_KATEGORI_LABEL, MEDIA_KATEGORI_LABEL, normalizeNomorBody } from '../../lib/utils';
+import {
+  ALASAN_KATEGORI_LABEL,
+  DEFAULT_MEDIA_KATEGORIS,
+  formatMediaKategori,
+  normalizeNomorBody,
+} from '../../lib/utils';
 import { MatriksMediaEditor } from './MatriksMediaEditor';
 import { MasterImportModal } from './MasterImportModal';
 import { ConfirmModal } from '../ConfirmModal';
@@ -58,7 +63,45 @@ export const MasterDataView: React.FC<MasterDataViewProps> = ({
   const [showImport, setShowImport] = useState(false);
   const [pendingDelete, setPendingDelete] = useState<Record<string, unknown> | null>(null);
 
+  // Pengelolaan kategori media dinamis (tambah & ganti nama kategori tanpa ubah backend)
+  const [mediaKategoriFilter, setMediaKategoriFilter] = useState<string>('SEMUA');
+  const [customMediaKategoriInput, setCustomMediaKategoriInput] = useState('');
+  const [addingCustomKategori, setAddingCustomKategori] = useState(false);
+  const [extraMediaKategoris, setExtraMediaKategoris] = useState<string[]>([]);
+  const [showKategoriModal, setShowKategoriModal] = useState(false);
+  const [newKategoriName, setNewKategoriName] = useState('');
+  const [renamingKategori, setRenamingKategori] = useState<string | null>(null);
+  const [renameTargetValue, setRenameTargetValue] = useState('');
+  const [updatingKategori, setUpdatingKategori] = useState(false);
+
   const currentTabInfo = TABS.find((t) => t.id === activeTab)!;
+
+  // Daftar kategori media gabungan: bawaan + yang sudah dipakai di data + tambahan baru
+  const mediaKategoriOptions = useMemo(() => {
+    const seen = new Map<string, string>();
+    for (const def of DEFAULT_MEDIA_KATEGORIS) {
+      seen.set(def.toUpperCase(), def);
+    }
+    for (const m of master.Media) {
+      const val = String(m.kategori || '').trim();
+      if (val && !seen.has(val.toUpperCase())) seen.set(val.toUpperCase(), val);
+    }
+    for (const extra of extraMediaKategoris) {
+      const val = extra.trim();
+      if (val && !seen.has(val.toUpperCase())) seen.set(val.toUpperCase(), val);
+    }
+    return Array.from(seen.values());
+  }, [master.Media, extraMediaKategoris]);
+
+  const mediaKategoriCounts = useMemo(() => {
+    const map = new Map<string, number>();
+    for (const m of master.Media) {
+      const key = String(m.kategori || '').trim();
+      if (!key) continue;
+      map.set(key, (map.get(key) || 0) + 1);
+    }
+    return map;
+  }, [master.Media]);
 
   // Pemetaan cepat untuk relasi tabel
   const operatorMap = useMemo(() => new Map(master.Operator.map((o) => [o.id, o.nama])), [master.Operator]);
@@ -77,6 +120,12 @@ export const MasterDataView: React.FC<MasterDataViewProps> = ({
         return true;
       })
       .filter((r) => {
+        if (activeTab === 'Media' && mediaKategoriFilter !== 'SEMUA') {
+          return String(r.kategori || '').trim() === mediaKategoriFilter;
+        }
+        return true;
+      })
+      .filter((r) => {
         if (!q) return true;
         return Object.values(r).some((v) => String(v ?? '').toLowerCase().includes(q));
       })
@@ -86,7 +135,7 @@ export const MasterDataView: React.FC<MasterDataViewProps> = ({
         if (activeTab === 'Armada') return String(a.nomor_body || '').localeCompare(String(b.nomor_body || ''));
         return String(a.nama || a.label || '').localeCompare(String(b.nama || b.label || ''));
       });
-  }, [rawRows, search, statusFilter, activeTab]);
+  }, [rawRows, search, statusFilter, activeTab, mediaKategoriFilter]);
 
   const totalPages = Math.max(1, Math.ceil(filteredRows.length / PAGE_SIZE));
   const pagedRows = filteredRows.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE);
@@ -117,16 +166,29 @@ export const MasterDataView: React.FC<MasterDataViewProps> = ({
       JenisKerusakan: { nama: '' },
       ChecklistNote: { teks: '', urutan: rawRows.length + 1 },
     };
+    setAddingCustomKategori(false);
+    setCustomMediaKategoriInput('');
     setEditing(defaults[activeTab] || {});
   };
 
   const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!editing) return;
+    let payloadItem = editing;
+    if (activeTab === 'Media') {
+      const nextKat = addingCustomKategori
+        ? customMediaKategoriInput.trim()
+        : String(editing.kategori || '').trim();
+      if (!nextKat) {
+        onNotify('error', 'Kategori media wajib diisi atau dipilih.');
+        return;
+      }
+      payloadItem = { ...editing, kategori: nextKat };
+    }
     setSaving(true);
     const res = await apiCall<Record<string, unknown>>('saveMaster', {
       entity: activeTab,
-      item: editing,
+      item: payloadItem,
     });
     setSaving(false);
 
@@ -135,13 +197,96 @@ export const MasterDataView: React.FC<MasterDataViewProps> = ({
       return;
     }
 
+    if (activeTab === 'Media') {
+      const savedKat = String(res.data.kategori || '').trim();
+      if (savedKat && !mediaKategoriOptions.some((k) => k.toUpperCase() === savedKat.toUpperCase())) {
+        setExtraMediaKategoris((prev) => [...prev, savedKat]);
+      }
+    }
+
     const exists = rawRows.some((r) => r.id === res.data!.id);
     const nextRows = exists
       ? rawRows.map((r) => (r.id === res.data!.id ? res.data! : r))
       : [...rawRows, res.data!];
     onReplaceEntity(activeTab, nextRows);
     setEditing(null);
+    setAddingCustomKategori(false);
+    setCustomMediaKategoriInput('');
     onNotify('success', exists ? 'Perubahan berhasil disimpan.' : 'Data baru berhasil ditambahkan.');
+  };
+
+  const handleAddKategoriToList = (e: React.FormEvent) => {
+    e.preventDefault();
+    const cleaned = newKategoriName.trim();
+    if (!cleaned) {
+      onNotify('error', 'Nama kategori baru tidak boleh kosong.');
+      return;
+    }
+    const alreadyExists = mediaKategoriOptions.some(
+      (k) => k.toUpperCase() === cleaned.toUpperCase() || formatMediaKategori(k).toUpperCase() === cleaned.toUpperCase()
+    );
+    if (alreadyExists) {
+      onNotify('info', `Kategori "${cleaned}" sudah tersedia.`);
+      setNewKategoriName('');
+      return;
+    }
+    setExtraMediaKategoris((prev) => [...prev, cleaned]);
+    setNewKategoriName('');
+    onNotify('success', `Kategori "${cleaned}" siap digunakan saat menambah atau mengedit media.`);
+  };
+
+  const handleRenameKategori = async (oldKategori: string) => {
+    const nextKategori = renameTargetValue.trim();
+    if (!nextKategori) {
+      onNotify('error', 'Nama kategori pengganti tidak boleh kosong.');
+      return;
+    }
+    if (nextKategori === oldKategori) {
+      setRenamingKategori(null);
+      return;
+    }
+    const affected = master.Media.filter((m) => String(m.kategori || '').trim() === oldKategori);
+    if (affected.length === 0) {
+      setExtraMediaKategoris((prev) =>
+        prev.map((k) => (k === oldKategori ? nextKategori : k))
+      );
+      if (mediaKategoriFilter === oldKategori) setMediaKategoriFilter(nextKategori);
+      setRenamingKategori(null);
+      onNotify('success', `Kategori diubah menjadi "${nextKategori}".`);
+      return;
+    }
+
+    setUpdatingKategori(true);
+    const updatedMap = new Map<string, unknown>();
+    for (const item of affected) {
+      const res = await apiCall<Record<string, unknown>>('saveMaster', {
+        entity: 'Media',
+        item: { ...item, kategori: nextKategori },
+        alasan: `Ganti kategori media: ${oldKategori} -> ${nextKategori}`,
+      });
+      if (!res.ok || !res.data) {
+        setUpdatingKategori(false);
+        onNotify('error', res.error || `Gagal memperbarui media ${item.nama}.`);
+        return;
+      }
+      updatedMap.set(item.id, res.data);
+    }
+    setUpdatingKategori(false);
+
+    const nextMediaRows = master.Media.map((m) => (updatedMap.has(m.id) ? updatedMap.get(m.id)! : m));
+    onReplaceEntity('Media', nextMediaRows);
+    setExtraMediaKategoris((prev) => {
+      const cleaned = prev.filter((k) => k !== oldKategori);
+      return cleaned.some((k) => k.toUpperCase() === nextKategori.toUpperCase())
+        ? cleaned
+        : [...cleaned, nextKategori];
+    });
+    if (mediaKategoriFilter === oldKategori) setMediaKategoriFilter(nextKategori);
+    setRenamingKategori(null);
+    onNotify(
+      'success',
+      `Kategori berhasil diganti ke "${formatMediaKategori(nextKategori)}" pada ${affected.length} media.`
+    );
   };
 
   const handleToggleActive = async (row: Record<string, unknown>) => {
@@ -265,7 +410,7 @@ export const MasterDataView: React.FC<MasterDataViewProps> = ({
           <>
             <td className="py-3 px-4 font-semibold text-slate-900 whitespace-nowrap">{String(row.nama)}</td>
             <td className="py-3 px-4 text-slate-600 whitespace-nowrap">
-              {MEDIA_KATEGORI_LABEL[String(row.kategori)] || String(row.kategori)}
+              {formatMediaKategori(row.kategori)}
             </td>
             <td className="py-3 px-4 text-slate-600 whitespace-nowrap">
               {row.eksklusif ? 'Ya (1 brand/bus)' : 'Tidak'}
@@ -306,7 +451,7 @@ export const MasterDataView: React.FC<MasterDataViewProps> = ({
     <div className="space-y-5">
       {/* Tab Entitas Master (horizontal scroll nyaman di mobile) */}
       <div className="overflow-x-auto -mx-4 px-4 lg:mx-0 lg:px-0">
-        <div className="inline-flex items-center gap-1 rounded-xl bg-white border border-slate-200 p-1 min-w-max">
+        <div className="inline-flex items-center gap-1 rounded-xl bg-white border border-slate-200/90 p-1.5 min-w-max shadow-[0_1px_2px_rgba(15,23,42,0.04)]">
           {TABS.map((tab) => (
             <button
               key={tab.id}
@@ -314,11 +459,12 @@ export const MasterDataView: React.FC<MasterDataViewProps> = ({
               onClick={() => {
                 setActiveTab(tab.id);
                 setSearch('');
+                setMediaKategoriFilter('SEMUA');
                 setPage(1);
               }}
-              className={`rounded-lg px-3 py-2 text-xs font-medium transition-colors whitespace-nowrap min-h-[38px] ${
+              className={`rounded-lg px-3.5 py-2 text-xs font-medium transition-colors whitespace-nowrap min-h-[38px] ${
                 activeTab === tab.id
-                  ? 'bg-[#005EA8] text-white font-semibold'
+                  ? 'bg-[#0B3A6E] text-white font-semibold shadow-xs'
                   : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900'
               }`}
             >
@@ -366,9 +512,41 @@ export const MasterDataView: React.FC<MasterDataViewProps> = ({
                 <option value="NONAKTIF">Nonaktif</option>
                 <option value="SEMUA">Semua</option>
               </select>
+              {activeTab === 'Media' && (
+                <select
+                  value={mediaKategoriFilter}
+                  onChange={(e) => {
+                    setMediaKategoriFilter(e.target.value);
+                    setPage(1);
+                  }}
+                  className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-700 min-h-[42px]"
+                  aria-label="Filter kategori media"
+                >
+                  <option value="SEMUA">Semua Kategori</option>
+                  {mediaKategoriOptions.map((kat) => (
+                    <option key={kat} value={kat}>
+                      {formatMediaKategori(kat)}
+                    </option>
+                  ))}
+                </select>
+              )}
             </div>
 
-            <div className="flex items-center gap-2 shrink-0">
+            <div className="flex flex-wrap items-center gap-2 shrink-0">
+              {activeTab === 'Media' && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setRenamingKategori(null);
+                    setNewKategoriName('');
+                    setShowKategoriModal(true);
+                  }}
+                  className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3.5 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50 min-h-[42px] whitespace-nowrap"
+                >
+                  <Tags className="h-4 w-4 text-[#005EA8]" aria-hidden="true" />
+                  Kelola Kategori
+                </button>
+              )}
               {currentTabInfo.importable && (
                 <button
                   type="button"
@@ -382,7 +560,7 @@ export const MasterDataView: React.FC<MasterDataViewProps> = ({
               <button
                 type="button"
                 onClick={openNewForm}
-                className="inline-flex items-center gap-1.5 rounded-lg bg-[#005EA8] px-4 py-2 text-sm font-semibold text-white hover:bg-[#0B3A6E] min-h-[42px] whitespace-nowrap"
+                className="inline-flex items-center gap-1.5 rounded-lg bg-[#005EA8] px-4 py-2 text-sm font-semibold text-white hover:bg-[#0B3A6E] min-h-[42px] whitespace-nowrap shadow-xs"
               >
                 <Plus className="h-4 w-4" aria-hidden="true" />
                 Tambah {currentTabInfo.label}
@@ -421,7 +599,11 @@ export const MasterDataView: React.FC<MasterDataViewProps> = ({
                         <div className="inline-flex items-center gap-1">
                           <button
                             type="button"
-                            onClick={() => setEditing({ ...row })}
+                            onClick={() => {
+                              setAddingCustomKategori(false);
+                              setCustomMediaKategoriInput('');
+                              setEditing({ ...row });
+                            }}
                             title="Edit"
                             aria-label="Edit data"
                             className="rounded-md p-2 text-slate-500 hover:bg-slate-100 hover:text-[#005EA8] min-h-[36px] min-w-[36px] flex items-center justify-center"
@@ -499,8 +681,8 @@ export const MasterDataView: React.FC<MasterDataViewProps> = ({
 
       {/* Modal Tambah / Edit */}
       {editing && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4 backdrop-blur-xs">
-          <div className="w-full max-w-lg rounded-2xl border border-slate-200 bg-white shadow-xl overflow-hidden">
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/55 modal-safe-pad backdrop-blur-xs">
+          <div className="w-full max-w-lg max-h-[calc(100dvh-2rem-env(safe-area-inset-top,0px)-env(safe-area-inset-bottom,0px))] flex flex-col rounded-2xl border border-slate-200 bg-white shadow-2xl overflow-hidden">
             <div className="px-6 py-4 border-b border-slate-200 flex items-center justify-between">
               <h2 className="text-base font-bold text-slate-900">
                 {editing.id ? 'Edit' : 'Tambah'} {currentTabInfo.label}
@@ -515,7 +697,7 @@ export const MasterDataView: React.FC<MasterDataViewProps> = ({
               </button>
             </div>
 
-            <form onSubmit={handleSave} className="p-6 space-y-4">
+            <form onSubmit={handleSave} className="p-6 space-y-4 overflow-y-auto">
               {activeTab === 'Armada' && (
                 <>
                   <div>
@@ -686,16 +868,53 @@ export const MasterDataView: React.FC<MasterDataViewProps> = ({
                     />
                   </div>
                   <div>
-                    <label className="block text-sm font-medium text-slate-800 mb-1">Kategori</label>
-                    <select
-                      value={String(editing.kategori || 'INTERIOR')}
-                      onChange={(e) => setEditing({ ...editing, kategori: e.target.value })}
-                      className="w-full rounded-lg border border-slate-300 px-3.5 py-2 text-sm min-h-[42px]"
-                    >
-                      <option value="FULL_BODY">Full Body</option>
-                      <option value="INTERIOR">Interior</option>
-                      <option value="AUDIO_VIDEO">Audio / Video</option>
-                    </select>
+                    <div className="flex items-center justify-between gap-2 mb-1">
+                      <label className="block text-sm font-medium text-slate-800">Kategori</label>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setAddingCustomKategori((v) => !v);
+                          if (!addingCustomKategori) setCustomMediaKategoriInput('');
+                        }}
+                        className="text-xs font-semibold text-[#005EA8] hover:underline"
+                      >
+                        {addingCustomKategori ? 'Pilih dari daftar' : '+ Kategori baru'}
+                      </button>
+                    </div>
+                    {addingCustomKategori ? (
+                      <input
+                        required
+                        type="text"
+                        value={customMediaKategoriInput}
+                        onChange={(e) => setCustomMediaKategoriInput(e.target.value)}
+                        placeholder="Contoh: Eksterior Samping, Wrap Kaca, Atap Bus"
+                        className="w-full rounded-lg border border-slate-300 px-3.5 py-2 text-sm min-h-[42px]"
+                        autoFocus
+                      />
+                    ) : (
+                      <select
+                        value={String(editing.kategori || mediaKategoriOptions[0] || 'INTERIOR')}
+                        onChange={(e) => {
+                          if (e.target.value === '__NEW__') {
+                            setAddingCustomKategori(true);
+                            setCustomMediaKategoriInput('');
+                            return;
+                          }
+                          setEditing({ ...editing, kategori: e.target.value });
+                        }}
+                        className="w-full rounded-lg border border-slate-300 px-3.5 py-2 text-sm min-h-[42px]"
+                      >
+                        {mediaKategoriOptions.map((kat) => (
+                          <option key={kat} value={kat}>
+                            {formatMediaKategori(kat)}
+                          </option>
+                        ))}
+                        <option value="__NEW__">+ Tambah kategori baru...</option>
+                      </select>
+                    )}
+                    <p className="mt-1 text-xs text-slate-500">
+                      Anda bisa memilih kategori yang tersedia, mengetik kategori baru, atau mengganti nama lewat tombol <strong>Kelola Kategori</strong>.
+                    </p>
                   </div>
                   <label className="flex items-center gap-2.5 text-sm text-slate-700 cursor-pointer">
                     <input
@@ -864,6 +1083,130 @@ export const MasterDataView: React.FC<MasterDataViewProps> = ({
           onConfirm={() => void handleDeletePermanent(pendingDelete)}
           onCancel={() => setPendingDelete(null)}
         />
+      )}
+
+      {/* Modal Kelola Kategori Media (Tambah & Ganti Nama) */}
+      {showKategoriModal && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/55 modal-safe-pad backdrop-blur-xs">
+          <div className="w-full max-w-lg max-h-[calc(100dvh-2rem-env(safe-area-inset-top,0px)-env(safe-area-inset-bottom,0px))] flex flex-col rounded-2xl border border-slate-200 bg-white shadow-2xl overflow-hidden">
+            <div className="px-6 py-4 border-b border-slate-200 flex items-center justify-between gap-3 shrink-0">
+              <div>
+                <h2 className="text-base font-bold text-slate-900">Kelola Kategori Media</h2>
+                <p className="text-xs text-slate-500 mt-0.5">
+                  Tambah kategori baru atau ganti nama kategori pada seluruh media terkait.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowKategoriModal(false)}
+                className="rounded-lg p-1.5 text-slate-500 hover:bg-slate-100 min-h-[38px] min-w-[38px] flex items-center justify-center"
+                aria-label="Tutup kelola kategori"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+
+            <div className="p-6 space-y-5 overflow-y-auto">
+              <form onSubmit={handleAddKategoriToList} className="flex items-center gap-2">
+                <input
+                  type="text"
+                  value={newKategoriName}
+                  onChange={(e) => setNewKategoriName(e.target.value)}
+                  placeholder="Nama kategori baru (mis. Eksterior Samping)"
+                  className="flex-1 rounded-lg border border-slate-300 px-3.5 py-2 text-sm min-h-[42px]"
+                />
+                <button
+                  type="submit"
+                  className="inline-flex items-center gap-1.5 rounded-lg bg-[#005EA8] px-4 py-2 text-sm font-semibold text-white hover:bg-[#0B3A6E] min-h-[42px] whitespace-nowrap"
+                >
+                  <Plus className="h-4 w-4" aria-hidden="true" />
+                  Tambah
+                </button>
+              </form>
+
+              <ul className="divide-y divide-slate-100 border border-slate-200 rounded-xl overflow-hidden">
+                {mediaKategoriOptions.map((kat) => {
+                  const count = mediaKategoriCounts.get(kat) || 0;
+                  const isRenaming = renamingKategori === kat;
+                  return (
+                    <li key={kat} className="px-4 py-3 bg-white">
+                      {isRenaming ? (
+                        <div className="space-y-2">
+                          <div className="flex items-center gap-2">
+                            <input
+                              type="text"
+                              value={renameTargetValue}
+                              onChange={(e) => setRenameTargetValue(e.target.value)}
+                              className="flex-1 rounded-lg border border-slate-300 px-3 py-1.5 text-sm min-h-[38px]"
+                              autoFocus
+                            />
+                            <button
+                              type="button"
+                              disabled={updatingKategori}
+                              onClick={() => void handleRenameKategori(kat)}
+                              className="rounded-lg bg-[#005EA8] px-3 py-1.5 text-xs font-semibold text-white hover:bg-[#0B3A6E] disabled:opacity-50 min-h-[38px]"
+                            >
+                              {updatingKategori ? 'Menyimpan...' : 'Simpan'}
+                            </button>
+                            <button
+                              type="button"
+                              disabled={updatingKategori}
+                              onClick={() => setRenamingKategori(null)}
+                              className="rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 min-h-[38px]"
+                            >
+                              Batal
+                            </button>
+                          </div>
+                          {kat === 'FULL_BODY' && (
+                            <p className="text-[11px] text-amber-800">
+                              Catatan: kategori bawaan Full Body dipakai otomatis untuk checklist foto sisi eksterior di form lapangan.
+                            </p>
+                          )}
+                        </div>
+                      ) : (
+                        <div className="flex items-center justify-between gap-3">
+                          <div className="min-w-0">
+                            <p className="text-sm font-semibold text-slate-900 truncate">
+                              {formatMediaKategori(kat)}
+                            </p>
+                            <p className="text-xs text-slate-500 tabular-nums">
+                              {count} item media
+                              {kat === 'FULL_BODY' ? ' · Bawaan checklist eksterior' : ''}
+                            </p>
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setRenamingKategori(kat);
+                              setRenameTargetValue(formatMediaKategori(kat));
+                            }}
+                            className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50 min-h-[36px] shrink-0"
+                          >
+                            <Pencil className="h-3.5 w-3.5" aria-hidden="true" />
+                            Ganti
+                          </button>
+                        </div>
+                      )}
+                    </li>
+                  );
+                })}
+              </ul>
+              <p className="text-[11px] text-slate-500 leading-relaxed">
+                Kategori baru langsung tersimpan begitu dipakai oleh minimal 1 item media. Mengganti nama kategori akan memperbarui seluruh media terkait di database secara otomatis.
+              </p>
+            </div>
+
+            <div className="px-6 py-3.5 border-t border-slate-200 bg-slate-50 flex justify-end shrink-0">
+              <button
+                type="button"
+                onClick={() => setShowKategoriModal(false)}
+                className="rounded-lg border border-slate-300 bg-white px-4 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50 min-h-[40px]"
+              >
+                Selesai
+              </button>
+            </div>
+          </div>
+        </div>
       )}
     </div>
   );
