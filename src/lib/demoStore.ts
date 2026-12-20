@@ -290,6 +290,7 @@ export async function demoDispatch<T>(
   if (
     [
       'createOrder',
+      'importOrdersBatch',
       'assignUnitMedia',
       'createTugas',
       'rescheduleTugas',
@@ -304,13 +305,19 @@ export async function demoDispatch<T>(
 
   if (action === 'createOrder') {
     const agencyId = String(payload.agency_id || '').trim();
-    const picMitra = String(payload.pic_mitra || '').trim();
+    const salesId = String(payload.sales_id || '').trim();
+    let picMitra = String(payload.pic_mitra || '').trim();
     const tanggalOrder = String(payload.tanggal_order || new Date().toISOString().slice(0, 10));
     const catatan = String(payload.catatan || '').trim();
     const lines = (payload.baris as Array<Record<string, unknown>>) || [];
 
     if (!agencyId || lines.length === 0) {
       return { ok: false, data: null, error: 'Agency dan minimal satu baris order wajib diisi.' };
+    }
+
+    if (salesId && !picMitra) {
+      const sl = state.master.Sales.find((s) => s.id === salesId);
+      if (sl) picMitra = sl.nama;
     }
 
     const prefix = state.setelan.find((s) => s.kunci === 'prefix_order')?.nilai || 'BRD';
@@ -328,6 +335,7 @@ export async function demoDispatch<T>(
       no_order: noOrder,
       tanggal_order: tanggalOrder,
       agency_id: agencyId,
+      sales_id: salesId || undefined,
       pic_mitra: picMitra,
       catatan,
       status: 'BERJALAN',
@@ -1089,7 +1097,7 @@ export async function demoDispatch<T>(
   }
 
   if (action === 'importMaster') {
-    const entity = String(payload.entity) as 'Armada' | 'JenisBus' | 'Rute' | 'Renop';
+    const entity = String(payload.entity) as 'Armada' | 'JenisBus' | 'Rute' | 'Renop' | 'Agency' | 'Sales';
     const rows = (payload.rows as Array<Record<string, unknown>>) || [];
     const replaceAll = Boolean(payload.replaceAll);
     const now = new Date().toISOString();
@@ -1128,6 +1136,19 @@ export async function demoDispatch<T>(
         const label = String(src.label || '').trim();
         if (!label) continue;
         match = list.find((x) => String(x.label).toLowerCase() === label.toLowerCase());
+      } else if (entity === 'Agency') {
+        const nama = String(src.nama || '').trim();
+        if (!nama) continue;
+        match = list.find((x) => String(x.nama || '').trim().toLowerCase() === nama.toLowerCase());
+      } else if (entity === 'Sales') {
+        const nama = String(src.nama || '').trim();
+        const nikNorm = String(src.nik || '').trim().toLowerCase();
+        if (!nama) continue;
+        match = list.find((x) => {
+          const sameNik = nikNorm && String(x.nik || '').trim().toLowerCase() === nikNorm;
+          const sameName = String(x.nama || '').trim().toLowerCase() === nama.toLowerCase();
+          return Boolean(sameNik || sameName);
+        });
       }
       if (match) {
         Object.assign(match, src, { aktif: true, updated_at: now });
@@ -1146,6 +1167,312 @@ export async function demoDispatch<T>(
     }
     pushAudit(state, user.username, entity, 'IMPORT', 'IMPORT_BATCH', '', `Tambah: ${added}, Update: ${updated}`, 'Impor Excel');
     return { ok: true, data: { added, updated, rows: clone(list) } as T, error: null };
+  }
+
+  if (action === 'importOrdersBatch') {
+    const rows = (payload.rows as Array<Record<string, unknown>>) || [];
+    const autoCreateMaster = payload.autoCreateMaster !== false;
+    if (!rows.length) {
+      return { ok: false, data: null, error: 'Tidak ada baris order untuk diimpor.' };
+    }
+
+    const now = new Date().toISOString();
+    const changed: Record<string, boolean> = {};
+    const createdMasterCount: Record<string, number> = {
+      Agency: 0, Sales: 0, Rute: 0, TipeBus: 0, JenisBus: 0, Armada: 0, Media: 0,
+    };
+    const prefix = state.setelan.find((s) => s.kunci === 'prefix_order')?.nilai || 'BRD';
+    let createdOrders = 0;
+    let createdBaris = 0;
+    let createdUnits = 0;
+    let skipped = 0;
+
+    const findOrCreateAgency = (nama: string) => {
+      const clean = nama.trim();
+      if (!clean) return null;
+      let found = state.master.Agency.find((a) => a.nama.trim().toLowerCase() === clean.toLowerCase());
+      if (found) {
+        if (!found.aktif) { found.aktif = true; found.updated_at = now; changed.Agency = true; }
+        return found;
+      }
+      if (!autoCreateMaster) return null;
+      found = { id: generateId(), created_at: now, updated_at: now, created_by: user.username, aktif: true, nama: clean, pic: '', telepon: '', alamat: '' };
+      state.master.Agency.push(found);
+      changed.Agency = true;
+      createdMasterCount.Agency++;
+      return found;
+    };
+
+    const findOrCreateSales = (nama: string, nik: string, telepon: string) => {
+      const clean = nama.trim();
+      if (!clean) return null;
+      const nikNorm = nik.trim().toLowerCase();
+      let found = state.master.Sales.find((s) => {
+        const sameNik = nikNorm && s.nik.trim().toLowerCase() === nikNorm;
+        const sameName = s.nama.trim().toLowerCase() === clean.toLowerCase();
+        return Boolean(sameNik || sameName);
+      });
+      if (found) {
+        if (!found.aktif) { found.aktif = true; found.updated_at = now; changed.Sales = true; }
+        return found;
+      }
+      if (!autoCreateMaster) return null;
+      found = { id: generateId(), created_at: now, updated_at: now, created_by: user.username, aktif: true, nama: clean, nik: nik.trim(), telepon: telepon.trim() };
+      state.master.Sales.push(found);
+      changed.Sales = true;
+      createdMasterCount.Sales++;
+      return found;
+    };
+
+    const findOrCreateRute = (kodeRute: string, namaRute: string) => {
+      const kode = kodeRute.trim().toUpperCase();
+      if (!kode) return null;
+      let found = state.master.Rute.find((r) => r.kode_rute.trim().toUpperCase() === kode);
+      if (found) {
+        if (!found.aktif) { found.aktif = true; found.updated_at = now; changed.Rute = true; }
+        return found;
+      }
+      if (!autoCreateMaster) return null;
+      found = { id: generateId(), created_at: now, updated_at: now, created_by: user.username, aktif: true, kode_rute: kode, nama_rute: namaRute.trim() || kode, layanan: 'BRT' };
+      state.master.Rute.push(found);
+      changed.Rute = true;
+      createdMasterCount.Rute++;
+      return found;
+    };
+
+    const findOrCreateTipe = (namaTipe: string) => {
+      const clean = namaTipe.trim();
+      if (!clean) return null;
+      let found = state.master.TipeBus.find((t) => t.nama.trim().toLowerCase() === clean.toLowerCase());
+      if (found) return found;
+      if (!autoCreateMaster) return null;
+      found = { id: generateId(), created_at: now, updated_at: now, created_by: user.username, aktif: true, nama: clean };
+      state.master.TipeBus.push(found);
+      changed.TipeBus = true;
+      createdMasterCount.TipeBus++;
+      return found;
+    };
+
+    const findOrCreateJenis = (labelJenis: string, tipeBusId: string) => {
+      const clean = labelJenis.trim();
+      let found = clean ? state.master.JenisBus.find((j) => j.label.trim().toLowerCase() === clean.toLowerCase()) : undefined;
+      if (!found) found = state.master.JenisBus.find((j) => j.tipe_bus_id === tipeBusId && j.aktif);
+      if (found) return found;
+      if (!autoCreateMaster) return null;
+      found = { id: generateId(), created_at: now, updated_at: now, created_by: user.username, aktif: true, label: clean || `JENIS-${tipeBusId.slice(0, 6)}`, tipe_bus_id: tipeBusId, operator_id: state.master.Operator[0]?.id || '' };
+      state.master.JenisBus.push(found);
+      changed.JenisBus = true;
+      createdMasterCount.JenisBus++;
+      return found;
+    };
+
+    const findOrCreateMedia = (namaMedia: string, kategori: string) => {
+      const clean = namaMedia.trim();
+      if (!clean) return null;
+      let found = state.master.Media.find((m) => m.nama.trim().toLowerCase() === clean.toLowerCase());
+      if (found) {
+        if (!found.aktif) { found.aktif = true; found.updated_at = now; changed.Media = true; }
+        return found;
+      }
+      if (!autoCreateMaster) return null;
+      found = { id: generateId(), created_at: now, updated_at: now, created_by: user.username, aktif: true, kategori: kategori.trim().toUpperCase() || 'EKSTERIOR', nama: clean, eksklusif: clean.toLowerCase().includes('full body') };
+      state.master.Media.push(found);
+      changed.Media = true;
+      createdMasterCount.Media++;
+      return found;
+    };
+
+    const findOrCreateArmada = (nomorBody: string, jenisLabel: string, tipeBusId: string) => {
+      const clean = nomorBody.trim();
+      const norm = normalizeNomorBody(clean);
+      if (!norm) return null;
+      let found = state.master.Armada.find((a) => a.nomor_body_norm === norm);
+      if (found) {
+        if (!found.aktif) { found.aktif = true; found.updated_at = now; changed.Armada = true; }
+        return found;
+      }
+      if (!autoCreateMaster) return null;
+      const jb = findOrCreateJenis(jenisLabel, tipeBusId);
+      if (!jb) return null;
+      found = { id: generateId(), created_at: now, updated_at: now, created_by: user.username, aktif: true, nomor_body: clean, nomor_body_norm: norm, jenis_bus_id: jb.id };
+      state.master.Armada.push(found);
+      changed.Armada = true;
+      createdMasterCount.Armada++;
+      return found;
+    };
+
+    const orderByNo = new Map(state.orders.map((o) => [o.no_order.trim().toUpperCase(), o]));
+    const barisByKey = new Map(
+      state.barisOrders.map((b) => [
+        `${b.order_id}|${b.brand.trim().toLowerCase()}|${b.rute_id}|${b.tipe_bus_id}|${b.tanggal_awal.slice(0, 10)}|${b.tanggal_akhir.slice(0, 10)}`,
+        b,
+      ])
+    );
+    const existingUnitKey = new Set(
+      state.unitMedia.filter((u) => u.aktif).map((u) => `${u.baris_order_id}|${u.armada_id}|${u.media_id}`)
+    );
+    const barisBusSets = new Map<string, Set<string>>();
+
+    for (const r of rows) {
+      let noOrder = String(r.no_order || '').trim().toUpperCase();
+      const brand = String(r.brand || '').trim();
+      const agencyNama = String(r.agency || '').trim();
+      const salesNama = String(r.sales || '').trim();
+      const salesNik = String(r.sales_nik || '').trim();
+      const salesTelp = String(r.sales_telepon || '').trim();
+      const kodeRute = String(r.rute || '').trim().toUpperCase();
+      const tipeNama = String(r.tipe_bus || '').trim();
+      const jenisLabel = String(r.jenis_bus || '').trim();
+      const nomorBody = String(r.nomor_body || '').trim();
+      const mediaRaw = String(r.media || '').trim();
+      const katMedia = String(r.kategori_media || '').trim();
+      const tglAwal = String(r.tanggal_awal || '').slice(0, 10);
+      const tglAkhir = String(r.tanggal_akhir || '').slice(0, 10);
+      const tglOrder = String(r.tanggal_order || tglAwal || now.slice(0, 10)).slice(0, 10);
+      const polaHari: 'HARI_KERJA' | 'SETIAP_HARI' = String(r.pola_hari || '').toUpperCase().includes('KERJA') ? 'HARI_KERJA' : 'SETIAP_HARI';
+      const catatan = String(r.catatan || '').trim();
+
+      if (!brand || !agencyNama || !kodeRute || !tipeNama || !mediaRaw || !nomorBody || !tglAwal || !tglAkhir) {
+        skipped++;
+        continue;
+      }
+
+      const ag = findOrCreateAgency(agencyNama);
+      const sl = salesNama ? findOrCreateSales(salesNama, salesNik, salesTelp) : null;
+      const rt = findOrCreateRute(kodeRute, String(r.nama_rute || kodeRute));
+      const tp = findOrCreateTipe(tipeNama);
+      if (!ag || !rt || !tp) { skipped++; continue; }
+
+      const arm = findOrCreateArmada(nomorBody, jenisLabel, tp.id);
+      if (!arm) { skipped++; continue; }
+
+      const mediaIds: string[] = [];
+      for (const mn of mediaRaw.split(/[;,]+/).map((s) => s.trim()).filter(Boolean)) {
+        const md = findOrCreateMedia(mn, katMedia);
+        if (md && !mediaIds.includes(md.id)) mediaIds.push(md.id);
+      }
+      if (mediaIds.length === 0) { skipped++; continue; }
+
+      if (!noOrder) {
+        const yr = tglOrder.slice(0, 4) || now.slice(0, 4);
+        const seq = state.orders.filter((o) => o.no_order.startsWith(`${prefix}-${yr}-`)).length + 1;
+        noOrder = `${prefix}-${yr}-${String(seq).padStart(4, '0')}`;
+      }
+
+      let orderRec = orderByNo.get(noOrder);
+      if (!orderRec) {
+        orderRec = {
+          id: generateId(),
+          created_at: now,
+          updated_at: now,
+          created_by: user.username,
+          aktif: true,
+          no_order: noOrder,
+          tanggal_order: tglOrder,
+          agency_id: ag.id,
+          sales_id: sl?.id || '',
+          pic_mitra: sl?.nama || salesNama,
+          catatan: catatan || 'Impor data order aktif',
+          status: 'BERJALAN',
+        };
+        state.orders.unshift(orderRec);
+        orderByNo.set(noOrder, orderRec);
+        createdOrders++;
+      }
+
+      const bKey = `${orderRec.id}|${brand.toLowerCase()}|${rt.id}|${tp.id}|${tglAwal}|${tglAkhir}`;
+      let boRec = barisByKey.get(bKey);
+      if (!boRec) {
+        boRec = {
+          id: generateId(),
+          created_at: now,
+          updated_at: now,
+          created_by: user.username,
+          aktif: true,
+          order_id: orderRec.id,
+          brand,
+          rute_id: rt.id,
+          tipe_bus_id: tp.id,
+          media_ids: [...mediaIds],
+          jumlah_unit: 0,
+          tanggal_awal: tglAwal,
+          tanggal_akhir: tglAkhir,
+          pola_hari: polaHari,
+          target_tayang: null,
+        };
+        state.barisOrders.push(boRec);
+        barisByKey.set(bKey, boRec);
+        createdBaris++;
+      } else {
+        for (const mid of mediaIds) {
+          if (!boRec.media_ids.includes(mid)) boRec.media_ids.push(mid);
+        }
+      }
+
+      if (!barisBusSets.has(boRec.id)) {
+        barisBusSets.set(
+          boRec.id,
+          new Set(state.unitMedia.filter((u) => u.aktif && u.baris_order_id === boRec!.id).map((u) => u.armada_id))
+        );
+      }
+
+      let addedForBus = false;
+      for (const mid of mediaIds) {
+        const uk = `${boRec.id}|${arm.id}|${mid}`;
+        if (existingUnitKey.has(uk)) continue;
+        state.unitMedia.push({
+          id: generateId(),
+          created_at: now,
+          updated_at: now,
+          created_by: user.username,
+          aktif: true,
+          baris_order_id: boRec.id,
+          armada_id: arm.id,
+          media_id: mid,
+          status: 'AKTIF',
+          target_tayang: null,
+          tanggal_mulai_tayang: tglAwal,
+          tanggal_akhir_hitung: tglAkhir,
+          induk_unit_id: '',
+          status_nobody: 'TERKONFIRMASI',
+        });
+        existingUnitKey.add(uk);
+        barisBusSets.get(boRec.id)!.add(arm.id);
+        createdUnits++;
+        addedForBus = true;
+      }
+      if (!addedForBus && !barisBusSets.get(boRec.id)!.has(arm.id)) skipped++;
+    }
+
+    barisBusSets.forEach((set, bid) => {
+      const target = state.barisOrders.find((b) => b.id === bid);
+      if (target) target.jumlah_unit = Math.max(1, set.size);
+    });
+
+    const updatedMaster: Record<string, unknown[]> = {};
+    for (const k of Object.keys(changed)) {
+      if (changed[k]) {
+        updatedMaster[k] = clone(state.master[k as keyof typeof state.master] as unknown[]);
+      }
+    }
+
+    pushAudit(state, user.username, 'Order', 'IMPORT', 'IMPORT_ORDERS_BATCH', '', `Order: ${createdOrders}, Baris: ${createdBaris}, Unit: ${createdUnits}, Skip: ${skipped}`, 'Impor order aktif');
+
+    return {
+      ok: true,
+      data: {
+        createdOrders,
+        createdBaris,
+        createdUnits,
+        skipped,
+        createdMasterCount,
+        updatedMaster,
+        orders: clone(state.orders),
+        barisOrders: clone(state.barisOrders),
+        unitMedia: clone(state.unitMedia),
+      } as T,
+      error: null,
+    };
   }
 
   // Admin actions

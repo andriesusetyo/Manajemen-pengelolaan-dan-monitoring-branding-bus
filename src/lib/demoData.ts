@@ -24,6 +24,7 @@ import type {
   Renop,
   RiwayatJadwal,
   Rute,
+  Sales,
   SetelanItem,
   TayangHarian,
   TipeBus,
@@ -253,6 +254,11 @@ export async function createInitialDemoState(): Promise<DemoState> {
     },
   ];
 
+  const sales: Sales[] = [
+    { ...base('sl-1'), nama: 'Rina Wijaya', nik: 'TJ-SLS-001', telepon: '0812-1111-2222' },
+    { ...base('sl-2'), nama: 'Dimas Pratama', nik: 'TJ-SLS-002', telepon: '0813-3333-4444' },
+  ];
+
   // 1 Order contoh lengkap dengan BarisOrder dan 2 UnitMedia aktif untuk uji validasi Renop
   const orders: OrderRecord[] = [
     {
@@ -260,7 +266,8 @@ export async function createInitialDemoState(): Promise<DemoState> {
       no_order: 'BRD-2026-0001',
       tanggal_order: '2026-12-01',
       agency_id: 'ag-1',
-      pic_mitra: 'Budi Santoso',
+      sales_id: 'sl-1',
+      pic_mitra: 'Rina Wijaya',
       catatan: 'Order contoh kampanye akhir tahun Koridor 1.',
       status: 'BERJALAN',
     },
@@ -410,6 +417,7 @@ export async function createInitialDemoState(): Promise<DemoState> {
       Media: media,
       MatriksMedia: matriksMedia,
       Agency: agency,
+      Sales: sales,
       DepoPool: depoPool,
       AlasanPerubahan: alasanPerubahan,
       JenisKerusakan: jenisKerusakan,

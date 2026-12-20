@@ -5,7 +5,7 @@ import type { BarisOrder, MasterDataMap, UnitMedia } from '../../types';
 import { apiCall } from '../../lib/api';
 import { normalizeNomorBody } from '../../lib/utils';
 
-type ImportTarget = 'Armada' | 'JenisBus' | 'Rute' | 'Renop';
+type ImportTarget = 'Armada' | 'JenisBus' | 'Rute' | 'Renop' | 'Agency' | 'Sales';
 
 interface MasterImportModalProps {
   target: ImportTarget;
@@ -29,6 +29,8 @@ const TEMPLATE_HEADERS: Record<ImportTarget, string[]> = {
   JenisBus: ['label', 'tipe_bus', 'operator'],
   Rute: ['kode_rute', 'nama_rute', 'layanan'],
   Renop: ['kode_rute', 'jenis_bus', 'jumlah'],
+  Agency: ['nama', 'pic', 'telepon', 'alamat'],
+  Sales: ['nama', 'nik', 'telepon'],
 };
 
 const OCCUPIED_STATUSES = new Set([
@@ -66,6 +68,12 @@ export const MasterImportModal: React.FC<MasterImportModalProps> = ({
       Rute: [['6', 'Ragunan — Galunggung', 'BRT']],
       Renop: [
         [master.Rute[0]?.kode_rute || '1', master.JenisBus[2]?.label || 'SWAKELOLA SCANIA ARTIC', '3'],
+      ],
+      Agency: [
+        ['PT Mitra Media Nusantara', 'Budi Santoso', '0812-3456-7890', 'Jl. Sudirman No. 10, Jakarta'],
+      ],
+      Sales: [
+        ['Rina Wijaya', 'TJ-SLS-001', '0812-1111-2222'],
       ],
     };
     const ws = XLSX.utils.aoa_to_sheet([headers, ...sampleRows[target]]);
@@ -145,6 +153,33 @@ export const MasterImportModal: React.FC<MasterImportModalProps> = ({
             label: `${kode_rute || '-'} — ${nama_rute || '-'} (${layanan})`,
             error: err,
             data: { kode_rute, nama_rute, layanan },
+          };
+        }
+
+        if (target === 'Agency') {
+          const nama = getField(raw, ['nama', 'namaagency', 'agency', 'mitra', 'namamitra']);
+          const pic = getField(raw, ['pic', 'picmitra', 'kontak']);
+          const telepon = getField(raw, ['telepon', 'notelp', 'telp', 'hp', 'nohp', 'phone']);
+          const alamat = getField(raw, ['alamat', 'address']);
+          const err = !nama ? 'Nama agency/mitra kosong' : '';
+          return {
+            rowNum,
+            label: `${nama || '-'}${pic ? ` · PIC ${pic}` : ''}${telepon ? ` · ${telepon}` : ''}`,
+            error: err,
+            data: { nama, pic, telepon, alamat },
+          };
+        }
+
+        if (target === 'Sales') {
+          const nama = getField(raw, ['nama', 'namasales', 'sales']);
+          const nik = getField(raw, ['nik', 'kodesales', 'idkaryawan']);
+          const telepon = getField(raw, ['telepon', 'notelp', 'telp', 'hp', 'nohp', 'phone']);
+          const err = !nama ? 'Nama sales kosong' : '';
+          return {
+            rowNum,
+            label: `${nama || '-'}${nik ? ` · NIK ${nik}` : ''}${telepon ? ` · ${telepon}` : ''}`,
+            error: err,
+            data: { nama, nik, telepon },
           };
         }
 

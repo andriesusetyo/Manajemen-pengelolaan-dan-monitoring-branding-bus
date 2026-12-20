@@ -81,6 +81,12 @@ export interface Agency extends BaseEntity {
   alamat: string;
 }
 
+export interface Sales extends BaseEntity {
+  nama: string;
+  nik: string;
+  telepon: string;
+}
+
 export interface DepoPool extends BaseEntity {
   nama: string;
 }
@@ -123,6 +129,7 @@ export interface OrderRecord extends BaseEntity {
   no_order: string;
   tanggal_order: string;
   agency_id: string;
+  sales_id?: string;
   pic_mitra: string;
   catatan: string;
   status: 'BERJALAN' | 'SELESAI';
@@ -174,6 +181,7 @@ export type MasterEntityName =
   | 'Media'
   | 'MatriksMedia'
   | 'Agency'
+  | 'Sales'
   | 'DepoPool'
   | 'AlasanPerubahan'
   | 'JenisKerusakan'
@@ -189,6 +197,7 @@ export interface MasterDataMap {
   Media: Media[];
   MatriksMedia: MatriksMedia[];
   Agency: Agency[];
+  Sales: Sales[];
   DepoPool: DepoPool[];
   AlasanPerubahan: AlasanPerubahan[];
   JenisKerusakan: JenisKerusakan[];

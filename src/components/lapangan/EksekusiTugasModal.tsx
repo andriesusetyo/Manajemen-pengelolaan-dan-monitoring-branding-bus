@@ -182,8 +182,8 @@ export const EksekusiTugasModal: React.FC<EksekusiTugasModalProps> = ({
   const [uraianManual, setUraianManual] = useState<string>('');
   const [customNoteText, setCustomNoteText] = useState<string>('');
 
-  // Signatures
-  const [namaMitra, setNamaMitra] = useState<string>(order?.pic_mitra || agency?.pic || '');
+  // Signatures (PIC di order sekarang adalah Sales, jadi default penanda tangan Mitra diambil dari Master Agency)
+  const [namaMitra, setNamaMitra] = useState<string>(agency?.pic || '');
   const [bidangMitra, setBidangMitra] = useState<string>(agency?.nama || 'Mitra / Agency');
   const [namaK3, setNamaK3] = useState<string>('');
   const [nikK3, setNikK3] = useState<string>('');
@@ -227,7 +227,7 @@ export const EksekusiTugasModal: React.FC<EksekusiTugasModalProps> = ({
         setChecklistKerusakan(draft.checklist_kerusakan || []);
         setChecklistNote(editableNotes.length ? editableNotes : defaultNotes);
         setUraianManual(draft.uraian_manual ?? embeddedUraian);
-        setNamaMitra(draft.nama_mitra || order?.pic_mitra || agency?.pic || '');
+        setNamaMitra(draft.nama_mitra || agency?.pic || '');
         setBidangMitra(draft.bidang_mitra || agency?.nama || 'Mitra / Agency');
         setNamaK3(draft.nama_k3 || '');
         setNikK3(draft.nik_k3 || '');
@@ -244,7 +244,7 @@ export const EksekusiTugasModal: React.FC<EksekusiTugasModalProps> = ({
         setChecklistKerusakan(existingBA.checklist_kerusakan || []);
         setChecklistNote(editableNotes.length ? editableNotes : defaultNotes);
         setUraianManual(embeddedUraian);
-        setNamaMitra(existingBA.nama_mitra || order?.pic_mitra || '');
+        setNamaMitra(existingBA.nama_mitra || agency?.pic || '');
         setBidangMitra(existingBA.bidang_mitra || agency?.nama || '');
         setNamaK3(existingBA.nama_k3 || '');
         setNikK3(existingBA.nik_k3 || '');

@@ -1,5 +1,5 @@
 import React, { useMemo, useState } from 'react';
-import { Plus, Search, ArrowLeft, CalendarPlus, Bus, X } from 'lucide-react';
+import { Plus, Search, ArrowLeft, CalendarPlus, Bus, X, Upload } from 'lucide-react';
 import type {
   BarisOrder,
   BootstrapData,
@@ -16,11 +16,13 @@ import {
 } from '../../lib/availability';
 import { formatTanggalID } from '../../lib/utils';
 import { BodyNumberPicker } from './BodyNumberPicker';
+import { OrderImportModal, type OrderImportResult } from './OrderImportModal';
 import { OrderWizardModal } from './OrderWizardModal';
 
 interface OrderViewProps {
   data: BootstrapData;
   onOrderCreated: (res: { order: OrderRecord; barisOrders: BarisOrder[]; unitMedia: UnitMedia[] }) => void;
+  onOrdersImported: (res: OrderImportResult) => void;
   onUnitMediaAdded: (items: UnitMedia[]) => void;
   onTugasCreated: (tugas: Tugas) => void;
   onNotify: (type: 'success' | 'error' | 'info', text: string) => void;
@@ -29,6 +31,7 @@ interface OrderViewProps {
 export const OrderView: React.FC<OrderViewProps> = ({
   data,
   onOrderCreated,
+  onOrdersImported,
   onUnitMediaAdded,
   onTugasCreated,
   onNotify,
@@ -38,6 +41,7 @@ export const OrderView: React.FC<OrderViewProps> = ({
   const [statusFilter, setStatusFilter] = useState<'SEMUA' | 'BERJALAN' | 'SELESAI'>('SEMUA');
   const [selectedOrderId, setSelectedOrderId] = useState<string | null>(null);
   const [showWizard, setShowWizard] = useState(false);
+  const [showImport, setShowImport] = useState(false);
 
   // Modal tambah nomor body untuk BarisOrder
   const [assigningBaris, setAssigningBaris] = useState<BarisOrder | null>(null);
@@ -58,10 +62,17 @@ export const OrderView: React.FC<OrderViewProps> = ({
   const [savingSched, setSavingSched] = useState(false);
 
   const agencyMap = useMemo(() => new Map(master.Agency.map((a) => [a.id, a.nama])), [master.Agency]);
+  const salesMap = useMemo(() => new Map((master.Sales || []).map((s) => [s.id, s])), [master.Sales]);
   const ruteMap = useMemo(() => new Map(master.Rute.map((r) => [r.id, r])), [master.Rute]);
   const tipeMap = useMemo(() => new Map(master.TipeBus.map((t) => [t.id, t.nama])), [master.TipeBus]);
   const mediaMap = useMemo(() => new Map(master.Media.map((m) => [m.id, m.nama])), [master.Media]);
   const armadaMap = useMemo(() => new Map(master.Armada.map((a) => [a.id, a])), [master.Armada]);
+
+  const getSalesLabel = (ord: OrderRecord) => {
+    const sl = ord.sales_id ? salesMap.get(ord.sales_id) : undefined;
+    if (sl) return sl.nama;
+    return ord.pic_mitra || '-';
+  };
 
   const filteredOrders = useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -71,6 +82,8 @@ export const OrderView: React.FC<OrderViewProps> = ({
       .filter((o) => {
         if (!q) return true;
         const agName = (agencyMap.get(o.agency_id) || '').toLowerCase();
+        const sl = o.sales_id ? salesMap.get(o.sales_id) : undefined;
+        const salesText = `${sl?.nama || ''} ${sl?.nik || ''} ${o.pic_mitra || ''}`.toLowerCase();
         const brands = barisOrders
           .filter((b) => b.order_id === o.id)
           .map((b) => b.brand.toLowerCase())
@@ -78,11 +91,11 @@ export const OrderView: React.FC<OrderViewProps> = ({
         return (
           o.no_order.toLowerCase().includes(q) ||
           agName.includes(q) ||
-          o.pic_mitra.toLowerCase().includes(q) ||
+          salesText.includes(q) ||
           brands.includes(q)
         );
       });
-  }, [orders, statusFilter, search, agencyMap, barisOrders]);
+  }, [orders, statusFilter, search, agencyMap, salesMap, barisOrders]);
 
   const selectedOrder = selectedOrderId ? orders.find((o) => o.id === selectedOrderId) : null;
   const today = todayWIB();
@@ -158,8 +171,11 @@ export const OrderView: React.FC<OrderViewProps> = ({
                 {agencyMap.get(selectedOrder.agency_id) || '-'}
               </h2>
               <p className="text-xs text-slate-500 mt-1">
-                PIC: {selectedOrder.pic_mitra || '-'} · Tanggal Order:{' '}
-                {formatTanggalID(selectedOrder.tanggal_order)}
+                Sales: {getSalesLabel(selectedOrder)}
+                {selectedOrder.sales_id && salesMap.get(selectedOrder.sales_id)?.nik
+                  ? ` (${salesMap.get(selectedOrder.sales_id)?.nik})`
+                  : ''}{' '}
+                · Tanggal Order: {formatTanggalID(selectedOrder.tanggal_order)}
               </p>
               {selectedOrder.catatan && (
                 <p className="text-sm text-slate-600 mt-3">{selectedOrder.catatan}</p>
@@ -470,7 +486,7 @@ export const OrderView: React.FC<OrderViewProps> = ({
               type="search"
               value={search}
               onChange={(e) => setSearch(e.target.value)}
-              placeholder="Cari no. order, agency, atau brand..."
+              placeholder="Cari no. order, agency, sales, atau brand..."
               className="w-full rounded-lg border border-slate-300 bg-white pl-9 pr-3 py-2 text-sm min-h-[42px]"
             />
           </div>
@@ -492,14 +508,24 @@ export const OrderView: React.FC<OrderViewProps> = ({
           </div>
         </div>
 
-        <button
-          type="button"
-          onClick={() => setShowWizard(true)}
-          className="inline-flex items-center gap-1.5 rounded-lg bg-[#005EA8] px-4 py-2 text-sm font-semibold text-white hover:bg-[#0B3A6E] min-h-[42px] whitespace-nowrap shrink-0"
-        >
-          <Plus className="h-4 w-4" aria-hidden="true" />
-          Order Baru
-        </button>
+        <div className="flex flex-wrap items-center gap-2 shrink-0">
+          <button
+            type="button"
+            onClick={() => setShowImport(true)}
+            className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3.5 py-2 text-sm font-semibold text-slate-700 hover:bg-slate-50 min-h-[42px] whitespace-nowrap shrink-0"
+          >
+            <Upload className="h-4 w-4" aria-hidden="true" />
+            Impor Order
+          </button>
+          <button
+            type="button"
+            onClick={() => setShowWizard(true)}
+            className="inline-flex items-center gap-1.5 rounded-lg bg-[#005EA8] px-4 py-2 text-sm font-semibold text-white hover:bg-[#0B3A6E] min-h-[42px] whitespace-nowrap shrink-0"
+          >
+            <Plus className="h-4 w-4" aria-hidden="true" />
+            Order Baru
+          </button>
+        </div>
       </div>
 
       <div className="rounded-xl border border-slate-200 bg-white overflow-hidden">
@@ -533,7 +559,9 @@ export const OrderView: React.FC<OrderViewProps> = ({
                       <div className="font-semibold text-slate-900">
                         {agencyMap.get(ord.agency_id) || '-'}
                       </div>
-                      <div className="text-xs text-slate-500 truncate max-w-xs">{brandText}</div>
+                      <div className="text-xs text-slate-500 truncate max-w-xs">
+                        {brandText} · Sales: {getSalesLabel(ord)}
+                      </div>
                     </td>
                     <td className="py-3.5 px-4 text-xs text-slate-600 whitespace-nowrap tabular-nums">
                       {formatTanggalID(ord.tanggal_order)}
@@ -584,6 +612,16 @@ export const OrderView: React.FC<OrderViewProps> = ({
             onOrderCreated(res);
             setSelectedOrderId(res.order.id);
           }}
+          onNotify={onNotify}
+        />
+      )}
+
+      {showImport && (
+        <OrderImportModal
+          master={master}
+          orders={orders}
+          onClose={() => setShowImport(false)}
+          onImported={onOrdersImported}
           onNotify={onNotify}
         />
       )}

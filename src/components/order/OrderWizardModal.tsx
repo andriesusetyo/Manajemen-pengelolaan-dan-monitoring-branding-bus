@@ -39,6 +39,7 @@ export const OrderWizardModal: React.FC<OrderWizardModalProps> = ({
   onNotify,
 }) => {
   const activeAgency = master.Agency.filter((a) => a.aktif);
+  const activeSales = (master.Sales || []).filter((s) => s.aktif);
   const activeRute = master.Rute.filter((r) => r.aktif);
   const activeTipe = master.TipeBus.filter((t) => t.aktif);
   const activeMedia = master.Media.filter((m) => m.aktif);
@@ -52,7 +53,7 @@ export const OrderWizardModal: React.FC<OrderWizardModalProps> = ({
 
   const [step, setStep] = useState<1 | 2 | 3>(1);
   const [agencyId, setAgencyId] = useState(activeAgency[0]?.id || '');
-  const [picMitra, setPicMitra] = useState(activeAgency[0]?.pic || '');
+  const [salesId, setSalesId] = useState(activeSales[0]?.id || '');
   const [tanggalOrder, setTanggalOrder] = useState(today);
   const [catatan, setCatatan] = useState('');
 
@@ -100,8 +101,6 @@ export const OrderWizardModal: React.FC<OrderWizardModalProps> = ({
 
   const handleAgencyChange = (id: string) => {
     setAgencyId(id);
-    const ag = activeAgency.find((a) => a.id === id);
-    if (ag?.pic) setPicMitra(ag.pic);
   };
 
   const validateStep1 = () => {
@@ -129,11 +128,13 @@ export const OrderWizardModal: React.FC<OrderWizardModalProps> = ({
 
   const handleSubmit = async () => {
     setSaving(true);
+    const selectedSales = activeSales.find((s) => s.id === salesId);
     const res = await apiCall<{ order: OrderRecord; barisOrders: BarisOrder[]; unitMedia: UnitMedia[] }>(
       'createOrder',
       {
         agency_id: agencyId,
-        pic_mitra: picMitra,
+        sales_id: salesId,
+        pic_mitra: selectedSales?.nama || '',
         tanggal_order: tanggalOrder,
         catatan,
         baris: lines.map((l) => ({
@@ -205,13 +206,27 @@ export const OrderWizardModal: React.FC<OrderWizardModalProps> = ({
                 </select>
               </div>
               <div>
-                <label className="block text-sm font-medium text-slate-800 mb-1">PIC Mitra</label>
-                <input
-                  type="text"
-                  value={picMitra}
-                  onChange={(e) => setPicMitra(e.target.value)}
+                <label className="block text-sm font-medium text-slate-800 mb-1">
+                  Sales (Penanggung Jawab)
+                </label>
+                <select
+                  value={salesId}
+                  onChange={(e) => setSalesId(e.target.value)}
                   className="w-full rounded-lg border border-slate-300 px-3.5 py-2.5 text-sm min-h-[44px]"
-                />
+                >
+                  <option value="">-- Pilih Sales --</option>
+                  {activeSales.map((s) => (
+                    <option key={s.id} value={s.id}>
+                      {s.nama}
+                      {s.nik ? ` (${s.nik})` : ''}
+                    </option>
+                  ))}
+                </select>
+                {activeSales.length === 0 && (
+                  <p className="mt-1 text-[11px] text-amber-700">
+                    Master Sales masih kosong. Tambahkan di menu Master Data → Sales.
+                  </p>
+                )}
               </div>
               <div>
                 <label className="block text-sm font-medium text-slate-800 mb-1">Tanggal Order</label>

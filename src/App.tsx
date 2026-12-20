@@ -10,6 +10,7 @@ import { SetelanView } from './components/admin/SetelanView';
 import { MasterDataView } from './components/master/MasterDataView';
 import { KetersediaanView } from './components/order/KetersediaanView';
 import { OrderView } from './components/order/OrderView';
+import type { OrderImportResult } from './components/order/OrderImportModal';
 import { TugasJadwalView } from './components/tugas/TugasJadwalView';
 import { AntreanView } from './components/lapangan/AntreanView';
 import { PersetujuanBAView } from './components/ba/PersetujuanBAView';
@@ -228,6 +229,23 @@ export default function App() {
     });
   };
 
+  const handleOrdersImported = (res: OrderImportResult) => {
+    setBootstrap((prev) => {
+      if (!prev) return prev;
+      const hasMasterPatch = Object.keys(res.updatedMaster || {}).length > 0;
+      const next: BootstrapData = {
+        ...prev,
+        master: hasMasterPatch ? { ...prev.master, ...res.updatedMaster } : prev.master,
+        orders: res.orders,
+        barisOrders: res.barisOrders,
+        unitMedia: res.unitMedia,
+      };
+      if (hasMasterPatch) void saveMasterOnly(next);
+      void saveOperasionalSnapshot(next);
+      return next;
+    });
+  };
+
   const handleUnitMediaAdded = (items: UnitMedia[]) => {
     setBootstrap((prev) => {
       if (!prev) return prev;
@@ -429,6 +447,7 @@ export default function App() {
           <OrderView
             data={bootstrap}
             onOrderCreated={handleOrderCreated}
+            onOrdersImported={handleOrdersImported}
             onUnitMediaAdded={handleUnitMediaAdded}
             onTugasCreated={handleTugasCreated}
             onNotify={notify}

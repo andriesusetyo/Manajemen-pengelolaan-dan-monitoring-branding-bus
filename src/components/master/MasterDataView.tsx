@@ -37,7 +37,8 @@ const TABS: Array<{ id: MasterEntityName; label: string; importable?: boolean }>
   { id: 'TipeBus', label: 'Tipe Bus' },
   { id: 'Media', label: 'Media' },
   { id: 'MatriksMedia', label: 'Matriks Media' },
-  { id: 'Agency', label: 'Agency' },
+  { id: 'Agency', label: 'Agency / Mitra', importable: true },
+  { id: 'Sales', label: 'Sales', importable: true },
   { id: 'DepoPool', label: 'Depo / Pool' },
   { id: 'AlasanPerubahan', label: 'Alasan' },
   { id: 'JenisKerusakan', label: 'Kerusakan' },
@@ -161,6 +162,7 @@ export const MasterDataView: React.FC<MasterDataViewProps> = ({
       },
       Media: { kategori: 'INTERIOR' as MediaKategori, nama: '', eksklusif: false },
       Agency: { nama: '', pic: '', telepon: '', alamat: '' },
+      Sales: { nama: '', nik: '', telepon: '' },
       DepoPool: { nama: '' },
       AlasanPerubahan: { nama: '', kategori: 'JADWAL' as AlasanKategori },
       JenisKerusakan: { nama: '' },
@@ -338,6 +340,8 @@ export const MasterDataView: React.FC<MasterDataViewProps> = ({
         return ['Nama Media', 'Kategori', 'Eksklusif'];
       case 'Agency':
         return ['Nama Agency', 'PIC', 'Telepon', 'Alamat'];
+      case 'Sales':
+        return ['Nama Sales', 'NIK', 'No. Telepon'];
       case 'AlasanPerubahan':
         return ['Alasan', 'Kategori'];
       case 'ChecklistNote':
@@ -424,6 +428,14 @@ export const MasterDataView: React.FC<MasterDataViewProps> = ({
             <td className="py-3 px-4 text-slate-700 whitespace-nowrap">{String(row.pic || '-')}</td>
             <td className="py-3 px-4 font-mono text-xs text-slate-600 whitespace-nowrap">{String(row.telepon || '-')}</td>
             <td className="py-3 px-4 text-slate-600 max-w-xs truncate">{String(row.alamat || '-')}</td>
+          </>
+        );
+      case 'Sales':
+        return (
+          <>
+            <td className="py-3 px-4 font-semibold text-slate-900 whitespace-nowrap">{String(row.nama)}</td>
+            <td className="py-3 px-4 font-mono text-xs text-slate-700 whitespace-nowrap">{String(row.nik || '-')}</td>
+            <td className="py-3 px-4 font-mono text-xs text-slate-600 whitespace-nowrap">{String(row.telepon || '-')}</td>
           </>
         );
       case 'AlasanPerubahan':
@@ -972,6 +984,44 @@ export const MasterDataView: React.FC<MasterDataViewProps> = ({
                 </>
               )}
 
+              {activeTab === 'Sales' && (
+                <>
+                  <div>
+                    <label className="block text-sm font-medium text-slate-800 mb-1">Nama Sales</label>
+                    <input
+                      required
+                      type="text"
+                      value={String(editing.nama || '')}
+                      onChange={(e) => setEditing({ ...editing, nama: e.target.value })}
+                      placeholder="Contoh: Rina Wijaya"
+                      className="w-full rounded-lg border border-slate-300 px-3.5 py-2 text-sm min-h-[42px]"
+                    />
+                  </div>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <div>
+                      <label className="block text-sm font-medium text-slate-800 mb-1">NIK</label>
+                      <input
+                        type="text"
+                        value={String(editing.nik || '')}
+                        onChange={(e) => setEditing({ ...editing, nik: e.target.value })}
+                        placeholder="Contoh: TJ-SLS-001"
+                        className="w-full rounded-lg border border-slate-300 px-3.5 py-2 text-sm font-mono min-h-[42px]"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-sm font-medium text-slate-800 mb-1">No. Telepon</label>
+                      <input
+                        type="text"
+                        value={String(editing.telepon || '')}
+                        onChange={(e) => setEditing({ ...editing, telepon: e.target.value })}
+                        placeholder="Contoh: 0812-1111-2222"
+                        className="w-full rounded-lg border border-slate-300 px-3.5 py-2 text-sm font-mono min-h-[42px]"
+                      />
+                    </div>
+                  </div>
+                </>
+              )}
+
               {activeTab === 'AlasanPerubahan' && (
                 <>
                   <div>
@@ -1064,7 +1114,7 @@ export const MasterDataView: React.FC<MasterDataViewProps> = ({
       {/* Modal Impor Excel */}
       {showImport && currentTabInfo.importable && (
         <MasterImportModal
-          target={activeTab as 'Armada' | 'JenisBus' | 'Rute' | 'Renop'}
+          target={activeTab as 'Armada' | 'JenisBus' | 'Rute' | 'Renop' | 'Agency' | 'Sales'}
           master={master}
           barisOrders={barisOrders}
           unitMedia={unitMedia}
