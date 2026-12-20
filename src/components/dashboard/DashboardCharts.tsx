@@ -8,30 +8,101 @@ interface ChartSectionProps {
   onNavigate: (section: NavSection) => void;
 }
 
+interface CircularProgressRingProps {
+  percent: number;
+  size?: number;
+  strokeWidth?: number;
+  color: string;
+  trackColor?: string;
+  label?: string;
+  sublabel?: string;
+}
+
+/**
+ * Animated SVG Circular Progress Ring dinamis mengikuti persentase data asli.
+ */
+export const CircularProgressRing: React.FC<CircularProgressRingProps> = ({
+  percent,
+  size = 68,
+  strokeWidth = 7,
+  color,
+  trackColor = '#E2E8F0',
+  label,
+  sublabel,
+}) => {
+  const safePct = Math.max(0, Math.min(100, Math.round(percent)));
+  const radius = (size - strokeWidth) / 2;
+  const circumference = 2 * Math.PI * radius;
+  const dashOffset = circumference - (safePct / 100) * circumference;
+  const center = size / 2;
+
+  return (
+    <div
+      className="relative inline-flex items-center justify-center shrink-0"
+      style={{ width: size, height: size }}
+      aria-label={label ? `${label}: ${safePct}%` : `${safePct}%`}
+    >
+      <svg viewBox={`0 0 ${size} ${size}`} className="h-full w-full -rotate-90">
+        <circle
+          cx={center}
+          cy={center}
+          r={radius}
+          fill="none"
+          stroke={trackColor}
+          strokeWidth={strokeWidth}
+        />
+        <circle
+          cx={center}
+          cy={center}
+          r={radius}
+          fill="none"
+          stroke={color}
+          strokeWidth={strokeWidth}
+          strokeDasharray={circumference}
+          strokeDashoffset={dashOffset}
+          strokeLinecap="round"
+          className="cc-ring-progress"
+        />
+      </svg>
+      <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center text-center">
+        <span className="text-sm font-bold text-slate-900 tabular-nums leading-none">
+          {safePct}%
+        </span>
+        {sublabel && (
+          <span className="text-[9px] font-medium text-slate-400 mt-0.5 leading-none">
+            {sublabel}
+          </span>
+        )}
+      </div>
+    </div>
+  );
+};
+
+// Palet selaras: Deep Navy (#1E3A5F), Teal (#0D9488), Amber (#D97706), Emerald (#059669)
 const STATUS_BUCKETS = [
   {
     key: 'AKTIF',
     label: 'Aktif Tayang',
-    color: '#0077C8',
+    color: '#0D9488',
     matches: (s: string) => s === 'AKTIF',
   },
   {
     key: 'KEPUTUSAN',
     label: 'Menunggu Keputusan',
-    color: '#F47920',
+    color: '#D97706',
     matches: (s: string) => s === 'MENUNGGU_KEPUTUSAN',
   },
   {
     key: 'TERJADWAL',
     label: 'Proses Pasang / Lepas',
-    color: '#0EA5E9',
+    color: '#1E3A5F',
     matches: (s: string) =>
       ['DIJADWALKAN_PASANG', 'MENUNGGU_PERSETUJUAN', 'MENUNGGU_PELEPASAN', 'DIJADWALKAN_LEPAS'].includes(s),
   },
   {
     key: 'SELESAI',
     label: 'Selesai / Diganti',
-    color: '#10B981',
+    color: '#059669',
     matches: (s: string) => ['DILEPAS', 'DIGANTI'].includes(s),
   },
 ];
@@ -70,10 +141,10 @@ export const UnitStatusDonut: React.FC<ChartSectionProps> = ({ data, onNavigate 
   const focused = hoveredKey ? segments.find((s) => s.key === hoveredKey) : null;
 
   return (
-    <div className="rounded-2xl tj-card p-5 sm:p-6 flex flex-col justify-between gap-5 h-full">
-      <div className="flex items-start justify-between gap-3">
+    <div className="cc-card p-5 sm:p-6 flex flex-col justify-between gap-5 h-full">
+      <div className="flex items-start justify-between gap-3 pb-3 border-b border-slate-100">
         <div>
-          <h3 className="text-base font-bold text-slate-900">Komposisi Unit Media</h3>
+          <h3 className="text-base font-bold text-[#0F172A]">Komposisi Unit Media</h3>
           <p className="text-xs text-slate-500 mt-0.5">
             Distribusi status seluruh unit branding aktif &amp; riwayat.
           </p>
@@ -81,15 +152,15 @@ export const UnitStatusDonut: React.FC<ChartSectionProps> = ({ data, onNavigate 
         <button
           type="button"
           onClick={() => onNavigate('order')}
-          className="text-xs font-semibold text-[#005EA8] hover:underline whitespace-nowrap shrink-0"
+          className="text-xs font-semibold text-[#1E3A5F] hover:text-[#0D9488] transition-colors whitespace-nowrap shrink-0"
         >
-          Detail
+          Lihat Order
         </button>
       </div>
 
       {total === 0 ? (
-        <div className="flex-1 flex flex-col items-center justify-center py-8 text-center">
-          <span className="h-12 w-12 rounded-2xl bg-slate-100 text-slate-400 flex items-center justify-center mb-3">
+        <div className="flex-1 flex flex-col items-center justify-center py-8 text-center rounded-xl border border-dashed border-slate-200 bg-slate-50/70 px-4">
+          <span className="h-12 w-12 rounded-2xl bg-white text-[#1E3A5F] border border-slate-200 flex items-center justify-center mb-3 shadow-xs">
             <Bus className="h-6 w-6" aria-hidden="true" />
           </span>
           <p className="text-sm font-semibold text-slate-800">Belum ada unit media</p>
@@ -99,7 +170,7 @@ export const UnitStatusDonut: React.FC<ChartSectionProps> = ({ data, onNavigate 
           <button
             type="button"
             onClick={() => onNavigate('order')}
-            className="mt-4 inline-flex items-center gap-1.5 rounded-lg bg-[#005EA8] px-3.5 py-2 text-xs font-semibold text-white hover:bg-[#0B3A6E] min-h-[38px]"
+            className="mt-4 inline-flex items-center gap-1.5 rounded-xl bg-[#0F172A] px-3.5 py-2 text-xs font-semibold text-white hover:bg-[#1E3A5F] transition-colors min-h-[38px]"
           >
             Buat Order Pertama
             <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
@@ -107,14 +178,14 @@ export const UnitStatusDonut: React.FC<ChartSectionProps> = ({ data, onNavigate 
         </div>
       ) : (
         <div className="flex flex-col sm:flex-row items-center gap-6 my-auto">
-          <div className="relative h-40 w-40 shrink-0">
+          <div className="relative h-44 w-44 shrink-0">
             <svg viewBox="0 0 148 148" className="h-full w-full -rotate-90" aria-label="Grafik komposisi status unit media">
               <circle
                 cx="74"
                 cy="74"
                 r="56"
                 fill="none"
-                stroke="#EEF2F6"
+                stroke="#F1F5F9"
                 strokeWidth="16"
               />
               {segments.map((seg) => {
@@ -129,10 +200,10 @@ export const UnitStatusDonut: React.FC<ChartSectionProps> = ({ data, onNavigate 
                     fill="none"
                     stroke={seg.color}
                     strokeWidth={hoveredKey === seg.key ? 19 : 16}
-                    strokeDasharray={`${Math.max(seg.dashLength - 2, 2)} ${2 * Math.PI * 56}`}
+                    strokeDasharray={`${Math.max(seg.dashLength - 2.5, 2)} ${2 * Math.PI * 56}`}
                     strokeDashoffset={seg.dashOffset}
                     strokeLinecap="butt"
-                    opacity={isDimmed ? 0.3 : 1}
+                    opacity={isDimmed ? 0.28 : 1}
                     className="transition-all duration-200 cursor-pointer"
                     onMouseEnter={() => setHoveredKey(seg.key)}
                     onMouseLeave={() => setHoveredKey(null)}
@@ -142,16 +213,21 @@ export const UnitStatusDonut: React.FC<ChartSectionProps> = ({ data, onNavigate 
               })}
             </svg>
             <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center text-center px-3">
-              <span className="text-2xl font-bold text-slate-900 tabular-nums leading-none">
+              <span className="text-2xl font-bold text-[#0F172A] tabular-nums leading-none">
                 {focused ? focused.count : total}
               </span>
-              <span className="text-[11px] font-medium text-slate-500 mt-1 leading-tight">
-                {focused ? `${focused.pct}%` : 'total unit'}
+              <span className="text-[11px] font-semibold text-slate-500 mt-1.5 leading-tight max-w-[92px] truncate">
+                {focused ? focused.label : 'Total Unit'}
               </span>
+              {focused && (
+                <span className="text-[11px] font-mono text-slate-400 tabular-nums mt-0.5">
+                  {focused.pct}%
+                </span>
+              )}
             </div>
           </div>
 
-          <ul className="flex-1 w-full space-y-2.5 text-sm">
+          <ul className="flex-1 w-full space-y-2 text-sm">
             {segments.map((seg) => {
               const isHighlighted = hoveredKey === seg.key;
               return (
@@ -161,23 +237,27 @@ export const UnitStatusDonut: React.FC<ChartSectionProps> = ({ data, onNavigate 
                     onMouseEnter={() => setHoveredKey(seg.key)}
                     onMouseLeave={() => setHoveredKey(null)}
                     onClick={() => onNavigate(seg.key === 'KEPUTUSAN' ? 'tayang' : 'order')}
-                    className={`w-full flex items-center justify-between gap-3 rounded-lg px-2.5 py-2 text-left transition-colors ${
-                      isHighlighted ? 'bg-slate-100' : 'hover:bg-slate-50'
+                    className={`w-full flex items-center justify-between gap-3 rounded-xl px-3 py-2.5 text-left transition-colors border ${
+                      isHighlighted
+                        ? 'bg-slate-50 border-slate-200'
+                        : 'border-transparent hover:bg-slate-50'
                     }`}
                   >
                     <span className="flex items-center gap-2.5 min-w-0">
                       <span
-                        className="h-2.5 w-2.5 rounded-sm shrink-0"
+                        className="h-3 w-3 rounded-sm shrink-0"
                         style={{ backgroundColor: seg.color }}
                         aria-hidden="true"
                       />
-                      <span className="text-xs font-medium text-slate-700 truncate">
+                      <span className="text-xs font-semibold text-slate-700 truncate">
                         {seg.label}
                       </span>
                     </span>
                     <span className="flex items-baseline gap-2 shrink-0 tabular-nums">
-                      <span className="text-xs font-bold text-slate-900">{seg.count}</span>
-                      <span className="text-[11px] text-slate-400 w-8 text-right">{seg.pct}%</span>
+                      <span className="text-sm font-bold text-[#0F172A]">{seg.count}</span>
+                      <span className="text-[11px] font-mono text-slate-400 w-9 text-right">
+                        {seg.pct}%
+                      </span>
                     </span>
                   </button>
                 </li>
@@ -192,11 +272,12 @@ export const UnitStatusDonut: React.FC<ChartSectionProps> = ({ data, onNavigate 
 
 /**
  * Grafik batang interaktif hasil verifikasi tayang harian (14 tanggal terbaru dari data nyata).
+ * Palet selaras: Teal (Normal), Amber (Anomali), Rose (Ditahan).
  */
 export const TayangTrendChart: React.FC<ChartSectionProps> = ({ data, onNavigate }) => {
   const [hoveredDate, setHoveredDate] = useState<string | null>(null);
 
-  const { buckets, maxVal, totalNormal, totalAnomali, totalDitahan } = useMemo(() => {
+  const { buckets, maxVal, totalNormal, totalAnomali, totalDitahan, totalAll } = useMemo(() => {
     const byDate = new Map<string, { date: string; normal: number; anomali: number; ditahan: number }>();
     let nAll = 0;
     let aAll = 0;
@@ -232,42 +313,48 @@ export const TayangTrendChart: React.FC<ChartSectionProps> = ({ data, onNavigate
       totalNormal: nAll,
       totalAnomali: aAll,
       totalDitahan: dAll,
+      totalAll: nAll + aAll + dAll,
     };
   }, [data.tayangHarian]);
 
   const activeBucket = hoveredDate ? buckets.find((b) => b.date === hoveredDate) : null;
+  const activeTotal = activeBucket
+    ? activeBucket.normal + activeBucket.anomali + activeBucket.ditahan
+    : 0;
+  const activeCompliance =
+    activeTotal > 0 && activeBucket ? Math.round((activeBucket.normal / activeTotal) * 100) : 0;
 
   return (
-    <div className="rounded-2xl tj-card p-5 sm:p-6 flex flex-col justify-between gap-5 h-full">
-      <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-3">
+    <div className="cc-card p-5 sm:p-6 flex flex-col justify-between gap-5 h-full">
+      <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-3 pb-3 border-b border-slate-100">
         <div>
-          <h3 className="text-base font-bold text-slate-900">Tren Verifikasi Tayang Harian</h3>
+          <h3 className="text-base font-bold text-[#0F172A]">Tren Verifikasi Tayang Harian</h3>
           <p className="text-xs text-slate-500 mt-0.5">
             {buckets.length > 0
-              ? `Menampilkan ${buckets.length} tanggal terakhir dari hasil pencocokan otomatis.`
+              ? `${buckets.length} tanggal terakhir · Total ${totalAll} catatan verifikasi.`
               : 'Ringkasan harian normal, anomali, dan tahan tayang.'}
           </p>
         </div>
 
-        <div className="flex flex-wrap items-center gap-3 text-[11px] font-medium text-slate-600 shrink-0">
+        <div className="flex flex-wrap items-center gap-x-3.5 gap-y-1.5 text-[11px] font-semibold text-slate-600 shrink-0">
           <span className="inline-flex items-center gap-1.5">
-            <span className="h-2.5 w-2.5 rounded-sm bg-[#0077C8]" aria-hidden="true" />
+            <span className="h-2.5 w-2.5 rounded-sm bg-[#0D9488]" aria-hidden="true" />
             Normal ({totalNormal})
           </span>
           <span className="inline-flex items-center gap-1.5">
-            <span className="h-2.5 w-2.5 rounded-sm bg-[#F47920]" aria-hidden="true" />
+            <span className="h-2.5 w-2.5 rounded-sm bg-[#D97706]" aria-hidden="true" />
             Anomali ({totalAnomali})
           </span>
           <span className="inline-flex items-center gap-1.5">
-            <span className="h-2.5 w-2.5 rounded-sm bg-[#DC2626]" aria-hidden="true" />
+            <span className="h-2.5 w-2.5 rounded-sm bg-[#E11D48]" aria-hidden="true" />
             Ditahan ({totalDitahan})
           </span>
         </div>
       </div>
 
       {buckets.length === 0 ? (
-        <div className="flex-1 flex flex-col items-center justify-center py-8 text-center rounded-xl border border-dashed border-slate-200 bg-slate-50/60 px-4">
-          <span className="h-12 w-12 rounded-2xl bg-white text-[#005EA8] border border-slate-200 flex items-center justify-center mb-3 shadow-xs">
+        <div className="flex-1 flex flex-col items-center justify-center py-8 text-center rounded-xl border border-dashed border-slate-200 bg-slate-50/70 px-4">
+          <span className="h-12 w-12 rounded-2xl bg-white text-[#0D9488] border border-slate-200 flex items-center justify-center mb-3 shadow-xs">
             <BarChart3 className="h-6 w-6" aria-hidden="true" />
           </span>
           <p className="text-sm font-semibold text-slate-800">Belum ada riwayat verifikasi tayang</p>
@@ -277,47 +364,64 @@ export const TayangTrendChart: React.FC<ChartSectionProps> = ({ data, onNavigate
           <button
             type="button"
             onClick={() => onNavigate('tayang')}
-            className="mt-4 inline-flex items-center gap-1.5 rounded-lg bg-[#005EA8] px-3.5 py-2 text-xs font-semibold text-white hover:bg-[#0B3A6E] min-h-[38px]"
+            className="mt-4 inline-flex items-center gap-1.5 rounded-xl bg-[#0F172A] px-3.5 py-2 text-xs font-semibold text-white hover:bg-[#1E3A5F] transition-colors min-h-[38px]"
           >
             Buka Verifikasi Tayang
             <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
           </button>
         </div>
       ) : (
-        <div className="space-y-3">
-          {/* Baris detail tanggal yang disorot */}
-          <div className="flex items-center justify-between text-xs min-h-[20px]">
+        <div className="space-y-4">
+          {/* Panel Tooltip Informatif (responsive untuk desktop & sentuh HP) */}
+          <div className="rounded-xl border border-slate-200/90 bg-slate-50/80 px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs min-h-[42px]">
             {activeBucket ? (
-              <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-slate-700 tabular-nums">
-                <strong className="text-slate-900">{formatTanggalID(activeBucket.date)}</strong>
-                <span>Normal: <strong className="text-[#005EA8]">{activeBucket.normal}</strong></span>
-                <span>Anomali: <strong className="text-[#C85A0D]">{activeBucket.anomali}</strong></span>
-                <span>Ditahan: <strong className="text-red-700">{activeBucket.ditahan}</strong></span>
-              </div>
+              <>
+                <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-slate-700 tabular-nums">
+                  <strong className="text-[#0F172A]">{formatTanggalID(activeBucket.date)}</strong>
+                  <span className="text-emerald-700 font-semibold">
+                    Normal {activeBucket.normal}
+                  </span>
+                  <span className="text-amber-700 font-semibold">
+                    Anomali {activeBucket.anomali}
+                  </span>
+                  <span className="text-rose-700 font-semibold">
+                    Ditahan {activeBucket.ditahan}
+                  </span>
+                </div>
+                <span className="font-mono font-bold text-[#0F172A] tabular-nums whitespace-nowrap">
+                  {activeCompliance}% Normal
+                </span>
+              </>
             ) : (
-              <span className="text-slate-400">
-                Arahkan kursor atau ketuk batang untuk melihat rincian per tanggal.
-              </span>
+              <>
+                <span className="text-slate-500">
+                  Arahkan kursor atau ketuk batang grafik untuk rincian angka per tanggal.
+                </span>
+                <button
+                  type="button"
+                  onClick={() => onNavigate('tayang')}
+                  className="text-xs font-semibold text-[#1E3A5F] hover:text-[#0D9488] transition-colors whitespace-nowrap shrink-0"
+                >
+                  Buka Matriks
+                </button>
+              </>
             )}
-            <button
-              type="button"
-              onClick={() => onNavigate('tayang')}
-              className="text-xs font-semibold text-[#005EA8] hover:underline whitespace-nowrap shrink-0 ml-2"
-            >
-              Lihat Matriks
-            </button>
           </div>
 
           <div className="overflow-x-auto pb-1">
-            <div className="min-w-[320px] flex items-end gap-2 sm:gap-3 h-44 pt-4 border-b border-slate-200 px-1 relative">
+            <div className="min-w-[320px] flex items-end gap-2 sm:gap-3 h-48 pt-6 border-b border-slate-200 px-1 relative">
               {/* Garis bantu horizontal */}
-              <div className="pointer-events-none absolute inset-x-0 top-4 bottom-0 flex flex-col justify-between">
-                {[0, 1, 2].map((idx) => (
-                  <div key={idx} className="w-full border-t border-dashed border-slate-200/80" />
+              <div className="pointer-events-none absolute inset-x-0 top-6 bottom-6 flex flex-col justify-between">
+                {[maxVal, Math.ceil(maxVal / 2), 0].map((tick, idx) => (
+                  <div key={idx} className="w-full border-t border-dashed border-slate-200/85 relative">
+                    <span className="hidden sm:inline-block absolute -top-2.5 right-0 text-[9px] font-mono text-slate-400 bg-white pl-1 tabular-nums">
+                      {tick}
+                    </span>
+                  </div>
                 ))}
               </div>
 
-              {buckets.map((b) => {
+              {buckets.map((b, i) => {
                 const totalDay = b.normal + b.anomali + b.ditahan;
                 const hNormal = (b.normal / maxVal) * 100;
                 const hAnomali = (b.anomali / maxVal) * 100;
@@ -334,37 +438,49 @@ export const TayangTrendChart: React.FC<ChartSectionProps> = ({ data, onNavigate
                     onFocus={() => setHoveredDate(b.date)}
                     onBlur={() => setHoveredDate(null)}
                     onClick={() => setHoveredDate(isActive ? null : b.date)}
-                    className="relative z-10 flex-1 min-w-[20px] h-full flex flex-col items-center justify-end group"
-                    aria-label={`${formatTanggalID(b.date)}: ${totalDay} unit`}
+                    className="relative z-10 flex-1 min-w-[22px] h-full flex flex-col items-center justify-end group"
+                    aria-label={`${formatTanggalID(b.date)}: ${totalDay} unit (Normal ${b.normal}, Anomali ${b.anomali}, Ditahan ${b.ditahan})`}
                   >
+                    {isActive && (
+                      <span className="mb-1 text-[10px] font-mono font-bold text-[#0F172A] tabular-nums leading-none">
+                        {totalDay}
+                      </span>
+                    )}
                     <div
-                      className={`w-full max-w-[34px] flex flex-col justify-end rounded-t-md overflow-hidden transition-transform duration-150 ${
-                        isActive ? 'scale-y-[1.03] ring-2 ring-[#005EA8]/35' : ''
+                      className={`w-full max-w-[36px] flex flex-col justify-end rounded-t-lg overflow-hidden cc-bar-rise transition-all duration-150 ${
+                        isActive
+                          ? 'ring-2 ring-[#0D9488]/45 shadow-sm'
+                          : hoveredDate
+                            ? 'opacity-55'
+                            : 'opacity-100'
                       }`}
-                      style={{ height: `${Math.max((totalDay / maxVal) * 100, 4)}%` }}
+                      style={{
+                        height: `${Math.max((totalDay / maxVal) * 100, 6)}%`,
+                        animationDelay: `${i * 25}ms`,
+                      }}
                     >
                       {b.ditahan > 0 && (
                         <div
-                          className="w-full bg-[#DC2626]"
+                          className="w-full bg-[#E11D48]"
                           style={{ height: `${(hDitahan / ((totalDay / maxVal) * 100)) * 100}%` }}
                         />
                       )}
                       {b.anomali > 0 && (
                         <div
-                          className="w-full bg-[#F47920]"
+                          className="w-full bg-[#D97706]"
                           style={{ height: `${(hAnomali / ((totalDay / maxVal) * 100)) * 100}%` }}
                         />
                       )}
                       {b.normal > 0 && (
                         <div
-                          className="w-full bg-[#0077C8]"
+                          className="w-full bg-[#0D9488]"
                           style={{ height: `${(hNormal / ((totalDay / maxVal) * 100)) * 100}%` }}
                         />
                       )}
                     </div>
                     <span
                       className={`mt-2 text-[10px] font-mono tabular-nums whitespace-nowrap ${
-                        isActive ? 'text-[#0B3A6E] font-bold' : 'text-slate-400'
+                        isActive ? 'text-[#0F172A] font-bold' : 'text-slate-400'
                       }`}
                     >
                       {shortDate}
@@ -381,7 +497,7 @@ export const TayangTrendChart: React.FC<ChartSectionProps> = ({ data, onNavigate
 };
 
 /**
- * Distribusi armada nyata berdasarkan Tipe Bus (horizontal bar list).
+ * Distribusi armada nyata berdasarkan Tipe Bus (palet deep navy -> teal).
  */
 export const FleetBreakdownBars: React.FC<{ data: BootstrapData }> = ({ data }) => {
   const { items, totalArmada } = useMemo(() => {
@@ -415,29 +531,32 @@ export const FleetBreakdownBars: React.FC<{ data: BootstrapData }> = ({ data }) 
   return (
     <div className="pt-4 border-t border-slate-100 space-y-3">
       <div className="flex items-center justify-between gap-2">
-        <p className="text-xs font-semibold text-slate-700">Distribusi Armada per Tipe Bus</p>
-        <span className="text-[11px] font-mono text-slate-400 tabular-nums">{totalArmada} unit</span>
+        <p className="text-xs font-bold text-[#0F172A]">Distribusi Armada per Tipe Bus</p>
+        <span className="text-[11px] font-mono text-slate-500 tabular-nums">{totalArmada} unit</span>
       </div>
-      <div className="space-y-2.5">
+      <div className="space-y-3">
         {items.map((item, idx) => (
-          <div key={item.label} className="space-y-1">
+          <div key={item.label} className="space-y-1.5">
             <div className="flex items-center justify-between text-xs gap-2">
               <span className="font-medium text-slate-700 truncate">{item.label}</span>
-              <span className="font-mono text-slate-600 tabular-nums shrink-0">
-                {item.count} <span className="text-slate-400">({item.pct}%)</span>
+              <span className="font-mono text-slate-700 tabular-nums shrink-0">
+                <strong className="text-[#0F172A]">{item.count}</strong>{' '}
+                <span className="text-slate-400">({item.pct}%)</span>
               </span>
             </div>
             <div className="h-2 w-full rounded-full bg-slate-100 overflow-hidden">
               <div
-                className="h-full rounded-full transition-all duration-300"
+                className="h-full rounded-full transition-all duration-500"
                 style={{
                   width: `${Math.max(item.pct, 3)}%`,
                   background:
                     idx === 0
-                      ? 'linear-gradient(90deg, #092E57 0%, #0077C8 100%)'
+                      ? 'linear-gradient(90deg, #0F172A 0%, #1E3A5F 100%)'
                       : idx === 1
-                        ? 'linear-gradient(90deg, #005EA8 0%, #00A6E6 100%)'
-                        : '#64A6D8',
+                        ? 'linear-gradient(90deg, #1E3A5F 0%, #0D9488 100%)'
+                        : idx === 2
+                          ? '#0D9488'
+                          : '#64748B',
                 }}
               />
             </div>

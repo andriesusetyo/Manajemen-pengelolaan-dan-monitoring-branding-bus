@@ -11,21 +11,21 @@
   --color-tj-bright: #0077C8;
   --color-tj-sky: #00A6E6;
   --color-tj-orange: #F47920;
-  --color-tj-canvas: #EEF2F6;
+  --color-tj-canvas: #F1F5F9;
 }
 
 @layer base {
   html {
-    background-color: #EEF2F6;
+    background-color: #F1F5F9;
     -webkit-text-size-adjust: 100%;
   }
 
   body {
     font-family: var(--font-sans);
-    background-color: #EEF2F6;
+    background-color: #F1F5F9;
     background-image:
-      radial-gradient(ellipse 900px 420px at 85% -80px, rgba(0, 119, 200, 0.08), transparent 70%),
-      radial-gradient(ellipse 700px 360px at 15% -60px, rgba(11, 58, 110, 0.06), transparent 65%);
+      radial-gradient(ellipse 900px 420px at 85% -80px, rgba(13, 148, 136, 0.05), transparent 70%),
+      radial-gradient(ellipse 700px 360px at 15% -60px, rgba(30, 58, 95, 0.06), transparent 65%);
     background-attachment: fixed;
     color: #0F172A;
     -webkit-tap-highlight-color: transparent;
@@ -161,6 +161,51 @@ main table tbody tr {
 
 .animate-page-in {
   animation: pageFadeIn 200ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+/* Utility Executive Command Center */
+.cc-card {
+  background-color: #FFFFFF;
+  border: 1px solid #E2E8F0;
+  border-radius: 1rem;
+  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.04), 0 6px 18px rgba(15, 23, 42, 0.03);
+}
+
+.cc-card-hover {
+  background-color: #FFFFFF;
+  border: 1px solid #E2E8F0;
+  border-radius: 1rem;
+  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.04);
+  transition: transform 180ms cubic-bezier(0.16, 1, 0.3, 1),
+    border-color 180ms cubic-bezier(0.16, 1, 0.3, 1),
+    box-shadow 180ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.cc-card-hover:hover {
+  transform: translateY(-2px);
+  border-color: #CBD5E1;
+  box-shadow: 0 10px 26px rgba(15, 23, 42, 0.08);
+}
+
+.cc-ring-progress {
+  transition: stroke-dashoffset 650ms cubic-bezier(0.16, 1, 0.3, 1),
+    stroke 200ms ease;
+}
+
+@keyframes barRise {
+  from {
+    transform: scaleY(0);
+    opacity: 0.4;
+  }
+  to {
+    transform: scaleY(1);
+    opacity: 1;
+  }
+}
+
+.cc-bar-rise {
+  transform-origin: bottom center;
+  animation: barRise 420ms cubic-bezier(0.16, 1, 0.3, 1) both;
 }
 
 /* Custom subtle scrollbars for wide master data tables */
