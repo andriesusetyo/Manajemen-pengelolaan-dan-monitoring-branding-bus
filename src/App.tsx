@@ -1,0 +1,471 @@
+import { useCallback, useEffect, useState } from 'react';
+import { AppShell } from './components/AppShell';
+import { BerandaView } from './components/BerandaView';
+import { ChangePinModal } from './components/ChangePinModal';
+import { LoginView } from './components/LoginView';
+import { ToastContainer, type ToastMessage, type ToastType } from './components/Toast';
+import { AuditLogView } from './components/admin/AuditLogView';
+import { PenggunaView } from './components/admin/PenggunaView';
+import { SetelanView } from './components/admin/SetelanView';
+import { MasterDataView } from './components/master/MasterDataView';
+import { KetersediaanView } from './components/order/KetersediaanView';
+import { OrderView } from './components/order/OrderView';
+import { TugasJadwalView } from './components/tugas/TugasJadwalView';
+import { AntreanView } from './components/lapangan/AntreanView';
+import { PersetujuanBAView } from './components/ba/PersetujuanBAView';
+import { TayangView, type TayangStatePatch } from './components/tayang/TayangView';
+import { LaporanView } from './components/laporan/LaporanView';
+import { apiCall, setSessionToken } from './lib/api';
+import {
+  getPendingQueueCount,
+  loadMasterSnapshot,
+  requestPersistentStorage,
+  saveMasterSnapshot,
+} from './lib/db';
+import { processUploadQueue } from './lib/offlineQueue';
+import { generateId } from './lib/utils';
+import type {
+  BarisOrder,
+  BeritaAcaraRecord,
+  BootstrapData,
+  FotoRecord,
+  KunjunganGagal,
+  MasterEntityName,
+  NavSection,
+  OrderRecord,
+  RiwayatJadwal,
+  SetelanItem,
+  Tugas,
+  UnitMedia,
+  UserProfile,
+} from './types';
+
+export default function App() {
+  const [user, setUser] = useState<UserProfile | null>(null);
+  const [bootstrap, setBootstrap] = useState<BootstrapData | null>(null);
+  const [loadingBootstrap, setLoadingBootstrap] = useState(false);
+  const [activeNav, setActiveNav] = useState<NavSection>('beranda');
+  const [showChangePin, setShowChangePin] = useState(false);
+  const [toasts, setToasts] = useState<ToastMessage[]>([]);
+  const [cacheUpdatedAt, setCacheUpdatedAt] = useState<string | null>(null);
+  const [persistentGranted, setPersistentGranted] = useState(false);
+  const [pendingQueueCount, setPendingQueueCount] = useState(0);
+
+  const notify = useCallback((type: ToastType, text: string) => {
+    setToasts((prev) => [...prev, { id: generateId(), type, text }]);
+  }, []);
+
+  const dismissToast = useCallback((id: string) => {
+    setToasts((prev) => prev.filter((t) => t.id !== id));
+  }, []);
+
+  const refreshQueueCount = useCallback(async () => {
+    const count = await getPendingQueueCount();
+    setPendingQueueCount(count);
+  }, []);
+
+  // Minta penyimpanan persisten IndexedDB saat aplikasi dimuat (penting untuk iOS/Safari)
+  useEffect(() => {
+    void requestPersistentStorage().then((granted) => setPersistentGranted(granted));
+    void refreshQueueCount();
+  }, [refreshQueueCount]);
+
+  const loadBootstrap = useCallback(
+    async (loggedInUser?: UserProfile) => {
+      setLoadingBootstrap(true);
+      const res = await apiCall<BootstrapData>('bootstrap');
+      setLoadingBootstrap(false);
+
+      if (res.ok && res.data) {
+        setBootstrap(res.data);
+        setUser(res.data.user);
+        await saveMasterSnapshot(res.data);
+        setCacheUpdatedAt(new Date().toISOString());
+        return;
+      }
+
+      // Fallback offline: muat cache master terakhir bila jaringan gagal
+      const cached = await loadMasterSnapshot();
+      if (cached && (loggedInUser || user)) {
+        const activeUser = loggedInUser || user!;
+        setBootstrap({
+          user: activeUser,
+          ...cached.data,
+          foto: cached.data.foto || [],
+          beritaAcara: cached.data.beritaAcara || [],
+          unggahanTayang: cached.data.unggahanTayang || [],
+          dataDispatch: cached.data.dataDispatch || [],
+          dataRealisasi: cached.data.dataRealisasi || [],
+          tayangHarian: cached.data.tayangHarian || [],
+          perpanjangan: cached.data.perpanjangan || [],
+          keputusanStop: cached.data.keputusanStop || [],
+          penggantian: cached.data.penggantian || [],
+        });
+        setCacheUpdatedAt(cached.updated_at);
+        notify('info', 'Menampilkan data cache lokal karena server tidak terjangkau.');
+        return;
+      }
+
+      if (res.error?.includes('Sesi tidak valid')) {
+        setSessionToken('');
+        setUser(null);
+        setBootstrap(null);
+      }
+      notify('error', res.error || 'Gagal memuat data awal aplikasi.');
+    },
+    [notify, user]
+  );
+
+  const handleLoginSuccess = async (loggedUser: UserProfile, _token: string) => {
+    setUser(loggedUser);
+    setActiveNav('beranda');
+    if (loggedUser.wajib_ganti_pin) {
+      return;
+    }
+    await loadBootstrap(loggedUser);
+  };
+
+  const handleLogout = async () => {
+    await apiCall('logout');
+    setSessionToken('');
+    setUser(null);
+    setBootstrap(null);
+    setShowChangePin(false);
+    setActiveNav('beranda');
+  };
+
+  const handlePinChanged = async (updated: UserProfile) => {
+    const wasForced = Boolean(user?.wajib_ganti_pin);
+    setUser(updated);
+    setShowChangePin(false);
+    notify('success', 'PIN berhasil diperbarui.');
+    if (wasForced) {
+      await loadBootstrap(updated);
+    } else if (bootstrap) {
+      setBootstrap({ ...bootstrap, user: updated });
+    }
+  };
+
+  const handleReplaceMasterEntity = (entity: MasterEntityName, rows: unknown[]) => {
+    setBootstrap((prev) => {
+      if (!prev) return prev;
+      const next: BootstrapData = {
+        ...prev,
+        master: {
+          ...prev.master,
+          [entity]: rows,
+        },
+      };
+      void saveMasterSnapshot(next);
+      return next;
+    });
+  };
+
+  const handleUsersUpdated = (pengguna: UserProfile[]) => {
+    setBootstrap((prev) => (prev ? { ...prev, pengguna } : prev));
+  };
+
+  const handleSetelanUpdated = (setelan: SetelanItem[]) => {
+    setBootstrap((prev) => (prev ? { ...prev, setelan } : prev));
+  };
+
+  const handleOrderCreated = (res: { order: OrderRecord; barisOrders: BarisOrder[]; unitMedia: UnitMedia[] }) => {
+    setBootstrap((prev) => {
+      if (!prev) return prev;
+      const next: BootstrapData = {
+        ...prev,
+        orders: [res.order, ...prev.orders],
+        barisOrders: [...prev.barisOrders, ...res.barisOrders],
+        unitMedia: [...prev.unitMedia, ...res.unitMedia],
+      };
+      void saveMasterSnapshot(next);
+      return next;
+    });
+  };
+
+  const handleUnitMediaAdded = (items: UnitMedia[]) => {
+    setBootstrap((prev) => {
+      if (!prev) return prev;
+      const next: BootstrapData = { ...prev, unitMedia: [...prev.unitMedia, ...items] };
+      void saveMasterSnapshot(next);
+      return next;
+    });
+  };
+
+  const handleTugasCreated = (created: Tugas) => {
+    setBootstrap((prev) => {
+      if (!prev) return prev;
+      const next: BootstrapData = { ...prev, tugas: [created, ...prev.tugas] };
+      void saveMasterSnapshot(next);
+      return next;
+    });
+  };
+
+  const handleTugasUpdated = (
+    updated: Tugas,
+    extra?: { riwayat?: RiwayatJadwal; gagal?: KunjunganGagal; unitMedia?: UnitMedia[] }
+  ) => {
+    setBootstrap((prev) => {
+      if (!prev) return prev;
+      const unitPatchMap = new Map((extra?.unitMedia || []).map((u) => [u.id, u]));
+      const next: BootstrapData = {
+        ...prev,
+        tugas: prev.tugas.map((t) => (t.id === updated.id ? updated : t)),
+        riwayatJadwal: extra?.riwayat ? [extra.riwayat, ...prev.riwayatJadwal] : prev.riwayatJadwal,
+        kunjunganGagal: extra?.gagal ? [extra.gagal, ...prev.kunjunganGagal] : prev.kunjunganGagal,
+        unitMedia:
+          unitPatchMap.size > 0
+            ? prev.unitMedia.map((u) => unitPatchMap.get(u.id) || u)
+            : prev.unitMedia,
+      };
+      void saveMasterSnapshot(next);
+      return next;
+    });
+  };
+
+  const handleFotoAdded = useCallback((created: FotoRecord) => {
+    setBootstrap((prev) => {
+      if (!prev) return prev;
+      const exists = prev.foto.some((f) => f.client_id && f.client_id === created.client_id);
+      if (exists) return prev;
+      const next: BootstrapData = { ...prev, foto: [...prev.foto, created] };
+      void saveMasterSnapshot(next);
+      return next;
+    });
+  }, []);
+
+  const handleBAUpdated = useCallback(
+    (res: { beritaAcara: BeritaAcaraRecord; tugas: Tugas; unitMedia?: UnitMedia[] }) => {
+      setBootstrap((prev) => {
+        if (!prev) return prev;
+        const unitPatchMap = new Map((res.unitMedia || []).map((u) => [u.id, u]));
+        const hasBa = prev.beritaAcara.some((b) => b.id === res.beritaAcara.id);
+        const nextBA = hasBa
+          ? prev.beritaAcara.map((b) => (b.id === res.beritaAcara.id ? res.beritaAcara : b))
+          : [res.beritaAcara, ...prev.beritaAcara];
+        const next: BootstrapData = {
+          ...prev,
+          beritaAcara: nextBA,
+          tugas: prev.tugas.map((t) => (t.id === res.tugas.id ? res.tugas : t)),
+          unitMedia:
+            unitPatchMap.size > 0
+              ? prev.unitMedia.map((u) => unitPatchMap.get(u.id) || u)
+              : prev.unitMedia,
+        };
+        void saveMasterSnapshot(next);
+        return next;
+      });
+    },
+    []
+  );
+
+  const handleTayangPatch = useCallback((patch: TayangStatePatch) => {
+    setBootstrap((prev) => {
+      if (!prev) return prev;
+      const next: BootstrapData = { ...prev };
+      if (patch.unggahanTayang !== undefined) next.unggahanTayang = patch.unggahanTayang;
+      if (patch.dataDispatch !== undefined) next.dataDispatch = patch.dataDispatch;
+      if (patch.dataRealisasi !== undefined) next.dataRealisasi = patch.dataRealisasi;
+      if (patch.tayangHarian !== undefined) next.tayangHarian = patch.tayangHarian;
+      if (patch.perpanjangan !== undefined) next.perpanjangan = patch.perpanjangan;
+      if (patch.keputusanStop !== undefined) next.keputusanStop = patch.keputusanStop;
+      if (patch.penggantian !== undefined) next.penggantian = patch.penggantian;
+      if (patch.unitMedia !== undefined) next.unitMedia = patch.unitMedia;
+      if (patch.tugas !== undefined) next.tugas = patch.tugas;
+      if (patch.lastUploadDate !== undefined) next.lastUploadDate = patch.lastUploadDate;
+      void saveMasterSnapshot(next);
+      return next;
+    });
+  }, []);
+
+  // Sinkronisasi otomatis antrean saat perangkat kembali online (tanpa Background Sync API)
+  useEffect(() => {
+    if (!user || user.wajib_ganti_pin) return;
+    const onOnline = () => {
+      void processUploadQueue(undefined, {
+        onFotoSynced: handleFotoAdded,
+        onBASynced: handleBAUpdated,
+      }).then((summary) => {
+        void refreshQueueCount();
+        if (summary.sent > 0) {
+          notify('success', `${summary.sent} item antrean offline berhasil terkirim otomatis.`);
+        }
+      });
+    };
+    window.addEventListener('online', onOnline);
+    return () => window.removeEventListener('online', onOnline);
+  }, [user, handleFotoAdded, handleBAUpdated, refreshQueueCount, notify]);
+
+  // Belum login
+  if (!user) {
+    return (
+      <>
+        <LoginView onSuccess={handleLoginSuccess} />
+        <ToastContainer messages={toasts} onDismiss={dismissToast} />
+      </>
+    );
+  }
+
+  // Wajib ganti PIN awal
+  if (user.wajib_ganti_pin) {
+    return (
+      <>
+        <div className="min-h-screen bg-[#F4F7FA]" />
+        <ChangePinModal
+          user={user}
+          forced
+          onSuccess={handlePinChanged}
+          onLogout={handleLogout}
+        />
+        <ToastContainer messages={toasts} onDismiss={dismissToast} />
+      </>
+    );
+  }
+
+  // Memuat bootstrap pertama kali
+  if (!bootstrap) {
+    return (
+      <div className="min-h-screen bg-[#F4F7FA] flex flex-col items-center justify-center p-6 text-center">
+        <div className="h-10 w-10 rounded-full border-3 border-[#005EA8]/20 border-t-[#005EA8] animate-spin mb-4" />
+        <p className="text-sm font-semibold text-slate-900">Menyiapkan data Branding Armada...</p>
+        <p className="text-xs text-slate-500 mt-1">
+          Memuat master armada, rute, media, dan setelan operasional.
+        </p>
+      </div>
+    );
+  }
+
+  const renderContent = () => {
+    switch (activeNav) {
+      case 'beranda':
+        return (
+          <BerandaView
+            data={bootstrap}
+            cacheUpdatedAt={cacheUpdatedAt}
+            persistentGranted={persistentGranted}
+            onNavigate={setActiveNav}
+          />
+        );
+      case 'master':
+        return (
+          <MasterDataView
+            master={bootstrap.master}
+            barisOrders={bootstrap.barisOrders}
+            unitMedia={bootstrap.unitMedia}
+            onReplaceEntity={handleReplaceMasterEntity}
+            onNotify={notify}
+          />
+        );
+      case 'pengguna':
+        return (
+          <PenggunaView
+            currentUser={user}
+            users={bootstrap.pengguna || []}
+            onUpdated={handleUsersUpdated}
+            onNotify={notify}
+          />
+        );
+      case 'setelan':
+        return (
+          <SetelanView
+            setelan={bootstrap.setelan}
+            onUpdated={handleSetelanUpdated}
+            onDemoReset={() => void loadBootstrap(user)}
+            onNotify={notify}
+          />
+        );
+      case 'audit':
+        return <AuditLogView />;
+      case 'order':
+        return (
+          <OrderView
+            data={bootstrap}
+            onOrderCreated={handleOrderCreated}
+            onUnitMediaAdded={handleUnitMediaAdded}
+            onTugasCreated={handleTugasCreated}
+            onNotify={notify}
+          />
+        );
+      case 'ketersediaan':
+        return (
+          <KetersediaanView
+            master={bootstrap.master}
+            orders={bootstrap.orders}
+            barisOrders={bootstrap.barisOrders}
+            unitMedia={bootstrap.unitMedia}
+          />
+        );
+      case 'tugas':
+        return (
+          <TugasJadwalView
+            data={bootstrap}
+            onTugasCreated={handleTugasCreated}
+            onTugasUpdated={handleTugasUpdated}
+            onFotoAdded={handleFotoAdded}
+            onBASubmitted={handleBAUpdated}
+            onQueueChanged={() => void refreshQueueCount()}
+            onNotify={notify}
+          />
+        );
+      case 'antrean':
+        return (
+          <AntreanView
+            onFotoSynced={handleFotoAdded}
+            onBASynced={handleBAUpdated}
+            onQueueChanged={() => void refreshQueueCount()}
+            onNotify={notify}
+          />
+        );
+      case 'persetujuan':
+        return (
+          <PersetujuanBAView
+            data={bootstrap}
+            onBAUpdated={handleBAUpdated}
+            onNotify={notify}
+          />
+        );
+      case 'tayang':
+        return (
+          <TayangView
+            data={bootstrap}
+            onPatch={handleTayangPatch}
+            onNotify={notify}
+          />
+        );
+      case 'laporan':
+        return (
+          <LaporanView
+            data={bootstrap}
+            onNotify={notify}
+          />
+        );
+    }
+  };
+
+  return (
+    <>
+      <AppShell
+        user={user}
+        active={activeNav}
+        onNavigate={setActiveNav}
+        onLogout={handleLogout}
+        onOpenChangePin={() => setShowChangePin(true)}
+        onRefresh={() => void loadBootstrap(user)}
+        refreshing={loadingBootstrap}
+        pendingQueueCount={pendingQueueCount}
+      >
+        {renderContent()}
+      </AppShell>
+
+      {showChangePin && (
+        <ChangePinModal
+          user={user}
+          onSuccess={handlePinChanged}
+          onClose={() => setShowChangePin(false)}
+        />
+      )}
+
+      <ToastContainer messages={toasts} onDismiss={dismissToast} />
+    </>
+  );
+}

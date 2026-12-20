@@ -1,0 +1,2857 @@
+/**
+ * Backend Google Apps Script Web App
+ * Aplikasi: Manajemen Pengelolaan dan Monitoring Branding Busa — Transjakarta
+ *
+ * Cara deploy: lihat panduan 5 langkah di backend/DEPLOY.md.
+ * Jalankan fungsi setupSpreadsheet() satu kali dari editor Apps Script
+ * untuk membuat seluruh tab, header, data awal, folder Drive, dan akun admin awal.
+ */
+
+var BASE_FIELDS = ['id', 'created_at', 'updated_at', 'created_by', 'aktif'];
+var CACHE_CHUNK_LIMIT = 90000; // batas aman di bawah 100 KB per key CacheService
+var CACHE_TTL_SECONDS = 21600; // 6 jam
+var SESSION_HOURS = 12;
+var MAX_FAILED_LOGIN = 5;
+var LOCKOUT_MINUTES = 15;
+
+// Definisi skema lengkap seluruh tab (Master & Transaksi)
+var SCHEMAS = {
+  Operator: BASE_FIELDS.concat(['nama']),
+  TipeBus: BASE_FIELDS.concat(['nama']),
+  JenisBus: BASE_FIELDS.concat(['label', 'tipe_bus_id', 'operator_id']),
+  Armada: BASE_FIELDS.concat(['nomor_body', 'nomor_body_norm', 'jenis_bus_id']),
+  Rute: BASE_FIELDS.concat(['kode_rute', 'nama_rute', 'layanan']),
+  Renop: BASE_FIELDS.concat(['rute_id', 'jenis_bus_id', 'jumlah']),
+  Media: BASE_FIELDS.concat(['kategori', 'nama', 'eksklusif']),
+  MatriksMedia: BASE_FIELDS.concat(['tipe_bus_id', 'jenis_bus_id', 'media_id', 'tersedia']),
+  Agency: BASE_FIELDS.concat(['nama', 'pic', 'telepon', 'alamat']),
+  DepoPool: BASE_FIELDS.concat(['nama']),
+  AlasanPerubahan: BASE_FIELDS.concat(['nama', 'kategori']),
+  JenisKerusakan: BASE_FIELDS.concat(['nama']),
+  ChecklistNote: BASE_FIELDS.concat(['teks', 'urutan']),
+  Pengguna: BASE_FIELDS.concat([
+    'nama', 'username', 'pin_hash', 'salt', 'peran',
+    'nik', 'bidang', 'gagal_login', 'terkunci_sampai', 'wajib_ganti_pin'
+  ]),
+  Sesi: BASE_FIELDS.concat(['token', 'pengguna_id', 'berlaku_sampai']),
+  Setelan: BASE_FIELDS.concat(['kunci', 'nilai']),
+
+  // Tab Transaksi (disiapkan sejak Tahap 1 agar skema konsisten)
+  Order: BASE_FIELDS.concat(['no_order', 'tanggal_order', 'agency_id', 'pic_mitra', 'catatan', 'status']),
+  BarisOrder: BASE_FIELDS.concat([
+    'order_id', 'brand', 'rute_id', 'tipe_bus_id', 'media_ids',
+    'jumlah_unit', 'tanggal_awal', 'tanggal_akhir', 'pola_hari', 'target_tayang'
+  ]),
+  UnitMedia: BASE_FIELDS.concat([
+    'baris_order_id', 'armada_id', 'media_id', 'status', 'target_tayang',
+    'tanggal_mulai_tayang', 'tanggal_akhir_hitung', 'induk_unit_id', 'status_nobody'
+  ]),
+  Tugas: BASE_FIELDS.concat([
+    'jenis', 'baris_order_id', 'armada_id', 'petugas_id', 'tanggal_jadwal', 'depo_pool_id', 'status'
+  ]),
+  RiwayatJadwal: BASE_FIELDS.concat(['tugas_id', 'tanggal_lama', 'tanggal_baru', 'alasan_id', 'catatan']),
+  KunjunganGagal: BASE_FIELDS.concat(['tugas_id', 'tanggal', 'alasan_id', 'catatan']),
+  Foto: BASE_FIELDS.concat([
+    'tugas_id', 'kategori', 'sisi', 'drive_file_id', 'url', 'waktu_ambil', 'depo_pool', 'ukuran_kb', 'client_id'
+  ]),
+  BeritaAcara: BASE_FIELDS.concat([
+    'tugas_id', 'jenis', 'tanggal', 'waktu_mulai', 'waktu_selesai', 'depo_pool',
+    'checklist_kerusakan', 'checklist_note', 'nama_mitra', 'bidang_mitra',
+    'nama_k3', 'nik_k3', 'ttd_petugas_url', 'ttd_mitra_url', 'ttd_k3_url',
+    'pdf_url', 'status', 'alasan_penolakan', 'disetujui_oleh', 'tanggal_persetujuan'
+  ]),
+  UnggahanTayang: BASE_FIELDS.concat([
+    'jenis', 'nama_file', 'tanggal_min', 'tanggal_maks', 'baris_asli', 'baris_disimpan'
+  ]),
+  DataDispatch: BASE_FIELDS.concat([
+    'kunci_unik', 'kode_do', 'kode_trip', 'tanggal', 'nomor_body_norm',
+    'kode_rute', 'jadwal_mulai', 'jadwal_selesai', 'unggahan_id'
+  ]),
+  DataRealisasi: BASE_FIELDS.concat([
+    'tanggal', 'nomor_body_norm', 'kode_rute', 'kode_kontrak_renops', 'layanan', 'unggahan_id'
+  ]),
+  TayangHarian: BASE_FIELDS.concat([
+    'unit_media_id', 'tanggal', 'sumber', 'jumlah_trip', 'durasi_menit', 'rute_lain',
+    'anomali', 'status', 'alasan_id', 'catatan', 'diverifikasi_oleh', 'tanggal_verifikasi'
+  ]),
+  Perpanjangan: BASE_FIELDS.concat(['unit_media_id', 'tambahan', 'target_lama', 'target_baru', 'alasan_id', 'catatan']),
+  KeputusanStop: BASE_FIELDS.concat(['unit_media_id', 'tanggal_keputusan', 'alasan_id', 'catatan']),
+  Penggantian: BASE_FIELDS.concat(['unit_lama_id', 'unit_baru_id', 'tanggal_penggantian', 'sisa_dipindah', 'alasan_id', 'catatan']),
+  AuditLog: BASE_FIELDS.concat(['waktu', 'pengguna', 'entitas', 'record_id', 'aksi', 'nilai_lama', 'nilai_baru', 'alasan'])
+};
+
+var MASTER_ENTITIES = [
+  'Operator', 'TipeBus', 'JenisBus', 'Armada', 'Rute', 'Renop',
+  'Media', 'MatriksMedia', 'Agency', 'DepoPool', 'AlasanPerubahan',
+  'JenisKerusakan', 'ChecklistNote'
+];
+
+// Referensi untuk validasi hapus permanen
+var REFERENCE_MAP = {
+  Operator: [{ sheet: 'JenisBus', field: 'operator_id' }],
+  TipeBus: [
+    { sheet: 'JenisBus', field: 'tipe_bus_id' },
+    { sheet: 'MatriksMedia', field: 'tipe_bus_id' },
+    { sheet: 'BarisOrder', field: 'tipe_bus_id' }
+  ],
+  JenisBus: [
+    { sheet: 'Armada', field: 'jenis_bus_id' },
+    { sheet: 'Renop', field: 'jenis_bus_id' },
+    { sheet: 'MatriksMedia', field: 'jenis_bus_id' }
+  ],
+  Armada: [
+    { sheet: 'UnitMedia', field: 'armada_id' },
+    { sheet: 'Tugas', field: 'armada_id' }
+  ],
+  Rute: [
+    { sheet: 'Renop', field: 'rute_id' },
+    { sheet: 'BarisOrder', field: 'rute_id' }
+  ],
+  Media: [
+    { sheet: 'MatriksMedia', field: 'media_id' },
+    { sheet: 'UnitMedia', field: 'media_id' }
+  ],
+  Agency: [{ sheet: 'Order', field: 'agency_id' }],
+  DepoPool: [{ sheet: 'Tugas', field: 'depo_pool_id' }],
+  AlasanPerubahan: [
+    { sheet: 'RiwayatJadwal', field: 'alasan_id' },
+    { sheet: 'KunjunganGagal', field: 'alasan_id' },
+    { sheet: 'TayangHarian', field: 'alasan_id' },
+    { sheet: 'Perpanjangan', field: 'alasan_id' },
+    { sheet: 'KeputusanStop', field: 'alasan_id' },
+    { sheet: 'Penggantian', field: 'alasan_id' }
+  ],
+  Pengguna: [{ sheet: 'Tugas', field: 'petugas_id' }]
+};
+
+// =========================================================================
+// HTTP ENTRYPOINTS
+// =========================================================================
+
+function doGet() {
+  return jsonResponse({ ok: true, data: { service: 'Branding Armada API', status: 'ready' }, error: null });
+}
+
+function doPost(e) {
+  try {
+    var body = {};
+    if (e && e.postData && e.postData.contents) {
+      body = JSON.parse(e.postData.contents);
+    }
+    var action = String(body.action || '').trim();
+    var token = String(body.token || '').trim();
+    var payload = body.payload || {};
+
+    if (!action) {
+      return jsonResponse({ ok: false, data: null, error: 'Action tidak boleh kosong.' });
+    }
+
+    // Endpoint publik
+    if (action === 'ping') {
+      return jsonResponse({ ok: true, data: { waktu: nowIso() }, error: null });
+    }
+    if (action === 'login') {
+      return jsonResponse(handleLogin(payload));
+    }
+
+    // Autentikasi wajib untuk semua action selain ping/login
+    var auth = verifySession(token);
+    if (!auth) {
+      return jsonResponse({ ok: false, data: null, error: 'Sesi tidak valid atau telah berakhir. Silakan login kembali.' });
+    }
+
+    var user = auth.user;
+
+    // Jika wajib ganti PIN, batasi akses hanya ke endpoint yang diizinkan
+    if (toBool(user.wajib_ganti_pin) && ['logout', 'me', 'changePin'].indexOf(action) === -1) {
+      return jsonResponse({ ok: false, data: null, error: 'WAJIB_GANTI_PIN: Anda harus mengganti PIN awal terlebih dahulu.' });
+    }
+
+    var result;
+    switch (action) {
+      case 'logout':
+        result = handleLogout(token, user);
+        break;
+      case 'me':
+        result = { ok: true, data: sanitizeUser(user), error: null };
+        break;
+      case 'changePin':
+        result = handleChangePin(user, payload);
+        break;
+      case 'bootstrap':
+        result = handleBootstrap(user);
+        break;
+      case 'listMaster':
+        result = handleListMaster(user, payload);
+        break;
+      case 'saveMaster':
+        requireRoles(user, ['ADMIN', 'KOORDINATOR']);
+        result = handleSaveMaster(user, payload);
+        break;
+      case 'setMasterActive':
+        requireRoles(user, ['ADMIN', 'KOORDINATOR']);
+        result = handleSetMasterActive(user, payload);
+        break;
+      case 'deleteMasterPermanent':
+        requireRoles(user, ['ADMIN', 'KOORDINATOR']);
+        result = handleDeleteMasterPermanent(user, payload);
+        break;
+      case 'saveMatriksMediaBatch':
+        requireRoles(user, ['ADMIN', 'KOORDINATOR']);
+        result = handleSaveMatriksMediaBatch(user, payload);
+        break;
+      case 'importMaster':
+        requireRoles(user, ['ADMIN', 'KOORDINATOR']);
+        result = handleImportMaster(user, payload);
+        break;
+      case 'listUsers':
+        requireRoles(user, ['ADMIN']);
+        result = { ok: true, data: readSheet('Pengguna').map(sanitizeUser), error: null };
+        break;
+      case 'saveUser':
+        requireRoles(user, ['ADMIN']);
+        result = handleSaveUser(user, payload);
+        break;
+      case 'resetUserPin':
+        requireRoles(user, ['ADMIN']);
+        result = handleResetUserPin(user, payload);
+        break;
+      case 'unlockUser':
+        requireRoles(user, ['ADMIN']);
+        result = handleUnlockUser(user, payload);
+        break;
+      case 'setUserActive':
+        requireRoles(user, ['ADMIN']);
+        result = handleSetUserActive(user, payload);
+        break;
+      case 'saveSetelan':
+        requireRoles(user, ['ADMIN']);
+        result = handleSaveSetelan(user, payload);
+        break;
+      case 'listAuditLog':
+        requireRoles(user, ['ADMIN', 'KOORDINATOR']);
+        result = handleListAuditLog(payload);
+        break;
+      case 'createOrder':
+        requireRoles(user, ['ADMIN', 'KOORDINATOR']);
+        result = handleCreateOrder(user, payload);
+        break;
+      case 'assignUnitMedia':
+        requireRoles(user, ['ADMIN', 'KOORDINATOR']);
+        result = handleAssignUnitMedia(user, payload);
+        break;
+      case 'createTugas':
+        requireRoles(user, ['ADMIN', 'KOORDINATOR']);
+        result = handleCreateTugas(user, payload);
+        break;
+      case 'rescheduleTugas':
+        requireRoles(user, ['ADMIN', 'KOORDINATOR']);
+        result = handleRescheduleTugas(user, payload);
+        break;
+      case 'replacePreActiveBus':
+        requireRoles(user, ['ADMIN', 'KOORDINATOR']);
+        result = handleReplacePreActiveBus(user, payload);
+        break;
+      case 'recordKunjunganGagal':
+        requireRoles(user, ['ADMIN', 'KOORDINATOR', 'PETUGAS']);
+        result = handleRecordKunjunganGagal(user, payload);
+        break;
+      case 'cancelTugas':
+        requireRoles(user, ['ADMIN', 'KOORDINATOR']);
+        result = handleCancelTugas(user, payload);
+        break;
+      case 'startTugas':
+        requireRoles(user, ['ADMIN', 'KOORDINATOR', 'PETUGAS']);
+        result = handleStartTugas(user, payload);
+        break;
+      case 'uploadFoto':
+        requireRoles(user, ['ADMIN', 'KOORDINATOR', 'PETUGAS']);
+        result = handleUploadFoto(user, payload);
+        break;
+      case 'uploadTandaTangan':
+        requireRoles(user, ['ADMIN', 'KOORDINATOR', 'PETUGAS']);
+        result = handleUploadTandaTangan(user, payload);
+        break;
+      case 'submitBeritaAcara':
+        requireRoles(user, ['ADMIN', 'KOORDINATOR', 'PETUGAS']);
+        result = handleSubmitBeritaAcara(user, payload);
+        break;
+      case 'unlockBeritaAcaraDraft':
+        requireRoles(user, ['ADMIN', 'KOORDINATOR', 'PETUGAS']);
+        result = handleUnlockBeritaAcaraDraft(user, payload);
+        break;
+      case 'approveBeritaAcara':
+        requireRoles(user, ['ADMIN', 'KOORDINATOR']);
+        result = handleApproveBeritaAcara(user, payload);
+        break;
+      case 'rejectBeritaAcara':
+        requireRoles(user, ['ADMIN', 'KOORDINATOR']);
+        result = handleRejectBeritaAcara(user, payload);
+        break;
+      case 'importDispatchChunk':
+        requireRoles(user, ['ADMIN', 'KOORDINATOR']);
+        result = handleImportDispatchChunk(user, payload);
+        break;
+      case 'importRealisasiChunk':
+        requireRoles(user, ['ADMIN', 'KOORDINATOR']);
+        result = handleImportRealisasiChunk(user, payload);
+        break;
+      case 'recalculateTayang':
+        requireRoles(user, ['ADMIN', 'KOORDINATOR']);
+        result = handleRecalculateTayang(user, payload);
+        break;
+      case 'saveTayangHasilBatch':
+        requireRoles(user, ['ADMIN', 'KOORDINATOR']);
+        result = handleSaveTayangHasilBatch(user, payload);
+        break;
+      case 'verifyTayangBatch':
+        requireRoles(user, ['ADMIN', 'KOORDINATOR']);
+        result = handleVerifyTayangBatch(user, payload);
+        break;
+      case 'holdTayang':
+        requireRoles(user, ['ADMIN', 'KOORDINATOR']);
+        result = handleHoldTayang(user, payload);
+        break;
+      case 'unholdTayang':
+        requireRoles(user, ['ADMIN', 'KOORDINATOR']);
+        result = handleUnholdTayang(user, payload);
+        break;
+      case 'extendUnitMedia':
+        requireRoles(user, ['ADMIN', 'KOORDINATOR']);
+        result = handleExtendUnitMedia(user, payload);
+        break;
+      case 'stopUnitMedia':
+        requireRoles(user, ['ADMIN', 'KOORDINATOR']);
+        result = handleStopUnitMedia(user, payload);
+        break;
+      case 'replaceActiveUnitMedia':
+        requireRoles(user, ['ADMIN', 'KOORDINATOR']);
+        result = handleReplaceActiveUnitMedia(user, payload);
+        break;
+      default:
+        result = { ok: false, data: null, error: 'Action tidak dikenal: ' + action };
+    }
+
+    return jsonResponse(result);
+  } catch (err) {
+    return jsonResponse({
+      ok: false,
+      data: null,
+      error: err && err.message ? err.message : 'Terjadi kesalahan pada server.'
+    });
+  }
+}
+
+function jsonResponse(obj) {
+  return ContentService
+    .createTextOutput(JSON.stringify(obj))
+    .setMimeType(ContentService.MimeType.JSON);
+}
+
+// =========================================================================
+// SETUP SPREADSHEET (JALANKAN SEKALI)
+// =========================================================================
+
+function setupSpreadsheet() {
+  var ss = SpreadsheetApp.getActiveSpreadsheet();
+  if (!ss) {
+    throw new Error('Skrip ini harus terhubung ke Google Sheets (Extensions > Apps Script).');
+  }
+
+  // 1. Buat semua tab & header
+  var sheetNames = Object.keys(SCHEMAS);
+  for (var i = 0; i < sheetNames.length; i++) {
+    var name = sheetNames[i];
+    var headers = SCHEMAS[name];
+    var sheet = ss.getSheetByName(name);
+    if (!sheet) {
+      sheet = ss.insertSheet(name);
+      sheet.getRange(1, 1, 1, headers.length).setValues([headers]);
+      sheet.setFrozenRows(1);
+    } else if (sheet.getLastRow() === 0) {
+      sheet.getRange(1, 1, 1, headers.length).setValues([headers]);
+      sheet.setFrozenRows(1);
+    }
+  }
+
+  var systemUser = 'SYSTEM_SETUP';
+  var now = nowIso();
+
+  // 2. Data awal Setelan
+  if (readSheetRaw('Setelan').length === 0) {
+    var defaultSetelan = [
+      ['ambang_peringatan', '75'],
+      ['prefix_order', 'BRD'],
+      ['foto_maks_kb', '400'],
+      ['foto_batas_keras_kb', '1000'],
+      ['pdf_target_kb', '750'],
+      ['daftar_sisi', 'Kanan; Belakang; Kiri'],
+      ['catatan_standar', 'Petugas wajib mematuhi prokes dan peraturan operasional Transjakarta.;Harap diperhatikan agar tidak merusak fasilitas Transjakarta (Bus / Halte).;Apabila terjadi kerusakan pada fasilitas Transjakarta akibat kelalaian Mitra menjadi tanggung jawab Mitra.;Sampah hasil pekerjaan menjadi tanggung jawab Mitra untuk membersihkannya kembali.'],
+      ['drive_foto_root_id', ''],
+      ['drive_ba_root_id', '']
+    ];
+    appendRows('Setelan', defaultSetelan.map(function (kv) {
+      return buildBaseRecord(systemUser, now, { kunci: kv[0], nilai: kv[1] });
+    }));
+  }
+
+  // 3. Data awal Media
+  if (readSheetRaw('Media').length === 0) {
+    var defaultMedia = [
+      { kategori: 'FULL_BODY', nama: 'Full Body', eksklusif: true },
+      { kategori: 'INTERIOR', nama: 'Interior Pembatas', eksklusif: false },
+      { kategori: 'INTERIOR', nama: 'Interior Bangku', eksklusif: false },
+      { kategori: 'AUDIO_VIDEO', nama: 'Voice Announcer', eksklusif: false },
+      { kategori: 'AUDIO_VIDEO', nama: 'Videotron Dalam', eksklusif: false },
+      { kategori: 'AUDIO_VIDEO', nama: 'Videotron Luar', eksklusif: false }
+    ];
+    appendRows('Media', defaultMedia.map(function (m) {
+      return buildBaseRecord(systemUser, now, m);
+    }));
+  }
+
+  // 4. Data awal AlasanPerubahan
+  if (readSheetRaw('AlasanPerubahan').length === 0) {
+    var defaultAlasan = [
+      { kategori: 'JADWAL', nama: 'Permintaan sales / klien' },
+      { kategori: 'JADWAL', nama: 'Bus tidak berada di depo/pool' },
+      { kategori: 'JADWAL', nama: 'Bus sedang perawatan / trouble' },
+      { kategori: 'JADWAL', nama: 'Waktu kerja tidak mencukupi' },
+      { kategori: 'GANTI_BUS', nama: 'Bus trouble / kecelakaan' },
+      { kategori: 'GANTI_BUS', nama: 'Perubahan penugasan dari operator' },
+      { kategori: 'TAHAN_TAYANG', nama: 'Stiker rusak / terkelupas' },
+      { kategori: 'TAHAN_TAYANG', nama: 'Data rute tidak sesuai kontrak' },
+      { kategori: 'STOP', nama: 'Kontrak berakhir sesuai permintaan klien' },
+      { kategori: 'STOP', nama: 'Bus ditarik sementara oleh operator' },
+      { kategori: 'PERPANJANG', nama: 'Perpanjangan masa tayang dari klien' },
+      { kategori: 'PERPANJANG', nama: 'Kompensasi hari tidak tayang' },
+      { kategori: 'REVISI_BA', nama: 'Foto kurang jelas / tidak sesuai sisi' },
+      { kategori: 'REVISI_BA', nama: 'Checklist atau catatan belum lengkap' },
+      { kategori: 'REVISI_BA', nama: 'Perbaikan data berita acara' },
+      { kategori: 'LAINNYA', nama: 'Alasan operasional lainnya' }
+    ];
+    appendRows('AlasanPerubahan', defaultAlasan.map(function (a) {
+      return buildBaseRecord(systemUser, now, a);
+    }));
+  }
+
+  // 5. Data awal JenisKerusakan
+  if (readSheetRaw('JenisKerusakan').length === 0) {
+    var defaultKerusakan = ['Cat baret', 'Cat ngelupas', 'Cat retak', 'Cat gompal', 'Penyok', 'Kaca pecah', 'Lainnya'];
+    appendRows('JenisKerusakan', defaultKerusakan.map(function (nama) {
+      return buildBaseRecord(systemUser, now, { nama: nama });
+    }));
+  }
+
+  // 6. Data awal ChecklistNote
+  if (readSheetRaw('ChecklistNote').length === 0) {
+    var defaultNotes = [
+      'No body, call center dan sticker blind spot terpasang',
+      'Camera serta running text dipastikan tidak tertutup materi sticker',
+      'Super grafis terpasang',
+      'Materi sticker terpasang sesuai mock up'
+    ];
+    appendRows('ChecklistNote', defaultNotes.map(function (teks, idx) {
+      return buildBaseRecord(systemUser, now, { teks: teks, urutan: idx + 1 });
+    }));
+  }
+
+  // 7. Pastikan root folder Drive /Foto dan /BA ada dan simpan ID-nya di Setelan
+  ensureDriveRootFolders();
+
+  // 8. Buat akun admin awal dengan PIN acak jika belum ada pengguna
+  var users = readSheetRaw('Pengguna');
+  if (users.length === 0) {
+    var randomPin = generateRandomPin();
+    var salt = Utilities.getUuid();
+    var pinHash = hashPin(randomPin, salt);
+    appendRows('Pengguna', [
+      buildBaseRecord(systemUser, now, {
+        nama: 'Administrator Utama',
+        username: 'admin',
+        pin_hash: pinHash,
+        salt: salt,
+        peran: 'ADMIN',
+        nik: '000001',
+        bidang: 'Layanan Bisnis',
+        gagal_login: 0,
+        terkunci_sampai: '',
+        wajib_ganti_pin: true
+      })
+    ]);
+    Logger.log('====================================================');
+    Logger.log('AKUN ADMIN AWAL BERHASIL DIBUAT');
+    Logger.log('Username : admin');
+    Logger.log('PIN Awal : ' + randomPin);
+    Logger.log('PENTING  : Segera login dan ganti PIN awal ini.');
+    Logger.log('====================================================');
+  } else {
+    Logger.log('Setup selesai. Akun pengguna sudah ada; admin baru tidak dibuat ulang.');
+  }
+
+  clearAllEntityCaches();
+}
+
+// =========================================================================
+// AUTENTIKASI & SESI
+// =========================================================================
+
+function handleLogin(payload) {
+  var username = String(payload.username || '').trim().toLowerCase();
+  var pin = String(payload.pin || '').trim();
+
+  if (!username || !/^\d{6}$/.test(pin)) {
+    return { ok: false, data: null, error: 'Username dan PIN 6 digit angka wajib diisi.' };
+  }
+
+  return withScriptLock(function () {
+    var users = readSheet('Pengguna');
+    var idx = -1;
+    for (var i = 0; i < users.length; i++) {
+      if (String(users[i].username || '').toLowerCase() === username) {
+        idx = i;
+        break;
+      }
+    }
+
+    if (idx === -1 || !toBool(users[idx].aktif)) {
+      return { ok: false, data: null, error: 'Username atau PIN tidak sesuai.' };
+    }
+
+    var u = users[idx];
+    var nowMs = new Date().getTime();
+    if (u.terkunci_sampai) {
+      var lockUntilMs = new Date(u.terkunci_sampai).getTime();
+      if (!isNaN(lockUntilMs) && lockUntilMs > nowMs) {
+        var sisaMenit = Math.ceil((lockUntilMs - nowMs) / 60000);
+        return {
+          ok: false,
+          data: null,
+          error: 'Akun terkunci sementara karena 5 kali salah PIN. Coba lagi dalam ' + sisaMenit + ' menit.'
+        };
+      }
+    }
+
+    var computed = hashPin(pin, String(u.salt || ''));
+    if (computed !== String(u.pin_hash || '')) {
+      var gagal = Number(u.gagal_login || 0) + 1;
+      var update = { gagal_login: gagal, updated_at: nowIso() };
+      var errMsg = 'Username atau PIN tidak sesuai. Percobaan ke-' + gagal + ' dari ' + MAX_FAILED_LOGIN + '.';
+      if (gagal >= MAX_FAILED_LOGIN) {
+        var lockUntil = new Date(nowMs + LOCKOUT_MINUTES * 60000).toISOString();
+        update.terkunci_sampai = lockUntil;
+        update.gagal_login = 0;
+        errMsg = 'Salah PIN 5 kali. Akun dikunci selama ' + LOCKOUT_MINUTES + ' menit.';
+      }
+      updateRowById('Pengguna', u.id, update);
+      invalidateEntityCache('Pengguna');
+      return { ok: false, data: null, error: errMsg };
+    }
+
+    // Login berhasil: reset penghitung gagal & buat sesi baru di tab Sesi
+    updateRowById('Pengguna', u.id, { gagal_login: 0, terkunci_sampai: '', updated_at: nowIso() });
+    invalidateEntityCache('Pengguna');
+
+    var token = Utilities.getUuid().replace(/-/g, '') + Utilities.getUuid().replace(/-/g, '');
+    var berlakuSampai = new Date(nowMs + SESSION_HOURS * 3600000).toISOString();
+    appendRows('Sesi', [
+      buildBaseRecord(u.id, nowIso(), {
+        token: token,
+        pengguna_id: u.id,
+        berlaku_sampai: berlakuSampai
+      })
+    ]);
+
+    var cacheObj = {
+      pengguna_id: u.id,
+      berlaku_sampai: berlakuSampai
+    };
+    CacheService.getScriptCache().put('SESI_' + token, JSON.stringify(cacheObj), CACHE_TTL_SECONDS);
+
+    writeAudit(u.username, 'Sesi', u.id, 'LOGIN', '', 'Login berhasil', 'Autentikasi');
+
+    return {
+      ok: true,
+      data: {
+        token: token,
+        berlaku_sampai: berlakuSampai,
+        user: sanitizeUser(u)
+      },
+      error: null
+    };
+  });
+}
+
+function handleLogout(token, user) {
+  return withScriptLock(function () {
+    CacheService.getScriptCache().remove('SESI_' + token);
+    var sessions = readSheetRaw('Sesi');
+    for (var i = 0; i < sessions.length; i++) {
+      if (sessions[i].token === token && toBool(sessions[i].aktif)) {
+        updateRowById('Sesi', sessions[i].id, { aktif: false, updated_at: nowIso() });
+        break;
+      }
+    }
+    writeAudit(user.username, 'Sesi', user.id, 'LOGOUT', '', 'Logout', 'Autentikasi');
+    return { ok: true, data: { logged_out: true }, error: null };
+  });
+}
+
+function verifySession(token) {
+  if (!token) return null;
+  var nowMs = new Date().getTime();
+  var cache = CacheService.getScriptCache();
+  var cachedRaw = cache.get('SESI_' + token);
+  var sessionInfo = null;
+
+  if (cachedRaw) {
+    try {
+      sessionInfo = JSON.parse(cachedRaw);
+    } catch (e) {
+      sessionInfo = null;
+    }
+  }
+
+  // Fallback ke tab Sesi pada Google Sheets sebagai sumber kebenaran
+  if (!sessionInfo) {
+    var rows = readSheetRaw('Sesi');
+    for (var i = 0; i < rows.length; i++) {
+      if (rows[i].token === token && toBool(rows[i].aktif)) {
+        sessionInfo = {
+          pengguna_id: rows[i].pengguna_id,
+          berlaku_sampai: rows[i].berlaku_sampai
+        };
+        cache.put('SESI_' + token, JSON.stringify(sessionInfo), CACHE_TTL_SECONDS);
+        break;
+      }
+    }
+  }
+
+  if (!sessionInfo) return null;
+  var expMs = new Date(sessionInfo.berlaku_sampai).getTime();
+  if (isNaN(expMs) || expMs < nowMs) {
+    cache.remove('SESI_' + token);
+    return null;
+  }
+
+  var users = readSheet('Pengguna');
+  for (var j = 0; j < users.length; j++) {
+    if (users[j].id === sessionInfo.pengguna_id && toBool(users[j].aktif)) {
+      return { user: users[j], berlaku_sampai: sessionInfo.berlaku_sampai };
+    }
+  }
+  return null;
+}
+
+function handleChangePin(user, payload) {
+  var pinLama = String(payload.pin_lama || '').trim();
+  var pinBaru = String(payload.pin_baru || '').trim();
+  if (!/^\d{6}$/.test(pinBaru)) {
+    return { ok: false, data: null, error: 'PIN baru harus 6 digit angka.' };
+  }
+  if (hashPin(pinLama, String(user.salt || '')) !== String(user.pin_hash || '')) {
+    return { ok: false, data: null, error: 'PIN lama tidak sesuai.' };
+  }
+  if (pinLama === pinBaru) {
+    return { ok: false, data: null, error: 'PIN baru harus berbeda dari PIN lama.' };
+  }
+
+  return withScriptLock(function () {
+    var newSalt = Utilities.getUuid();
+    var newHash = hashPin(pinBaru, newSalt);
+    updateRowById('Pengguna', user.id, {
+      salt: newSalt,
+      pin_hash: newHash,
+      wajib_ganti_pin: false,
+      updated_at: nowIso()
+    });
+    invalidateEntityCache('Pengguna');
+    writeAudit(user.username, 'Pengguna', user.id, 'GANTI_PIN', '', 'PIN diperbarui', 'Keamanan akun');
+    var updated = getRowById('Pengguna', user.id);
+    return { ok: true, data: sanitizeUser(updated), error: null };
+  });
+}
+
+// =========================================================================
+// BOOTSTRAP & MASTER DATA
+// =========================================================================
+
+function handleBootstrap(user) {
+  var master = {};
+  for (var i = 0; i < MASTER_ENTITIES.length; i++) {
+    var name = MASTER_ENTITIES[i];
+    master[name] = readSheet(name);
+  }
+  var allTugas = readSheet('Tugas').filter(function (t) { return toBool(t.aktif); });
+  var visibleTugas = user.peran === 'PETUGAS'
+    ? allTugas.filter(function (t) { return !t.petugas_id || t.petugas_id === user.id; })
+    : allTugas;
+  var visibleIds = {};
+  for (var k = 0; k < visibleTugas.length; k++) visibleIds[visibleTugas[k].id] = true;
+
+  var allUsers = readSheet('Pengguna');
+  var petugasList = allUsers
+    .filter(function (u) { return toBool(u.aktif) && (u.peran === 'PETUGAS' || u.peran === 'ADMIN'); })
+    .map(function (u) {
+      return { id: u.id, nama: u.nama, username: u.username, nik: u.nik, bidang: u.bidang };
+    });
+
+  var unggahan = readSheet('UnggahanTayang');
+  var lastUploadDate = '';
+  for (var m = 0; m < unggahan.length; m++) {
+    var dt = String(unggahan[m].tanggal_maks || unggahan[m].created_at || '');
+    if (dt > lastUploadDate) lastUploadDate = dt;
+  }
+
+  var barisOrders = readSheet('BarisOrder').map(function (b) {
+    var copy = {};
+    var keys = Object.keys(b);
+    for (var idx = 0; idx < keys.length; idx++) copy[keys[idx]] = b[keys[idx]];
+    if (typeof copy.media_ids === 'string') {
+      try {
+        copy.media_ids = JSON.parse(copy.media_ids);
+      } catch (e) {
+        copy.media_ids = copy.media_ids ? copy.media_ids.split(',').map(function (s) { return s.trim(); }) : [];
+      }
+    }
+    if (copy.target_tayang === '' || copy.target_tayang === undefined) {
+      copy.target_tayang = null;
+    } else {
+      copy.target_tayang = Number(copy.target_tayang);
+    }
+    return copy;
+  });
+
+  var fotoRows = readSheet('Foto').filter(function (f) { return toBool(f.aktif) && visibleIds[f.tugas_id]; });
+  var baRows = readSheet('BeritaAcara')
+    .filter(function (b) { return toBool(b.aktif) && visibleIds[b.tugas_id]; })
+    .map(function (b) {
+      var copy = {};
+      var keys = Object.keys(b);
+      for (var bi = 0; bi < keys.length; bi++) copy[keys[bi]] = b[keys[bi]];
+      copy.checklist_kerusakan = safeParseJsonArray(copy.checklist_kerusakan);
+      copy.checklist_note = safeParseJsonArray(copy.checklist_note);
+      return copy;
+    });
+
+  var data = {
+    user: sanitizeUser(user),
+    master: master,
+    setelan: readSheet('Setelan'),
+    orders: readSheet('Order'),
+    barisOrders: barisOrders,
+    unitMedia: readSheet('UnitMedia'),
+    tugas: visibleTugas,
+    riwayatJadwal: readSheet('RiwayatJadwal').filter(function (r) { return visibleIds[r.tugas_id]; }),
+    kunjunganGagal: readSheet('KunjunganGagal').filter(function (g) { return visibleIds[g.tugas_id]; }),
+    foto: fotoRows,
+    beritaAcara: baRows,
+    unggahanTayang: readSheet('UnggahanTayang').filter(function (u) { return toBool(u.aktif); }),
+    dataDispatch: readSheet('DataDispatch').filter(function (d) { return toBool(d.aktif); }),
+    dataRealisasi: readSheet('DataRealisasi').filter(function (r) { return toBool(r.aktif); }),
+    tayangHarian: readSheet('TayangHarian').filter(function (t) { return toBool(t.aktif); }),
+    perpanjangan: readSheet('Perpanjangan').filter(function (p) { return toBool(p.aktif); }),
+    keputusanStop: readSheet('KeputusanStop').filter(function (k) { return toBool(k.aktif); }),
+    penggantian: readSheet('Penggantian').filter(function (g) { return toBool(g.aktif); }),
+    petugasList: petugasList,
+    lastUploadDate: lastUploadDate
+  };
+  if (user.peran === 'ADMIN') {
+    data.pengguna = allUsers.map(sanitizeUser);
+  }
+  return { ok: true, data: data, error: null };
+}
+
+// =========================================================================
+// TAHAP 2: ORDER, UNIT MEDIA, TUGAS & PENJADWALAN
+// =========================================================================
+
+function handleCreateOrder(user, payload) {
+  var agencyId = String(payload.agency_id || '').trim();
+  var picMitra = String(payload.pic_mitra || '').trim();
+  var tanggalOrder = String(payload.tanggal_order || nowIso().slice(0, 10));
+  var catatan = String(payload.catatan || '').trim();
+  var lines = payload.baris || [];
+  if (!agencyId || lines.length === 0) {
+    return { ok: false, data: null, error: 'Agency dan minimal satu baris order wajib diisi.' };
+  }
+
+  return withScriptLock(function () {
+    var now = nowIso();
+    var prefix = getSetelanValue('prefix_order') || 'BRD';
+    var year = tanggalOrder.slice(0, 4);
+    var orders = readSheetRaw('Order');
+    var seq = orders.filter(function (o) { return String(o.no_order || '').indexOf(prefix + '-' + year + '-') === 0; }).length + 1;
+    var noOrder = prefix + '-' + year + '-' + ('0000' + seq).slice(-4);
+
+    var orderRec = buildBaseRecord(user.username, now, {
+      no_order: noOrder,
+      tanggal_order: tanggalOrder,
+      agency_id: agencyId,
+      pic_mitra: picMitra,
+      catatan: catatan,
+      status: 'BERJALAN'
+    });
+    appendRows('Order', [orderRec]);
+
+    var newBaris = [];
+    var newBarisResponse = [];
+    var newUnits = [];
+
+    for (var i = 0; i < lines.length; i++) {
+      var ln = lines[i];
+      var mediaIds = Array.isArray(ln.media_ids) ? ln.media_ids : [];
+      var targetVal = ln.target_tayang === '' || ln.target_tayang === null || ln.target_tayang === undefined ? '' : Number(ln.target_tayang);
+      var boRec = buildBaseRecord(user.username, now, {
+        order_id: orderRec.id,
+        brand: String(ln.brand || '').trim(),
+        rute_id: String(ln.rute_id || ''),
+        tipe_bus_id: String(ln.tipe_bus_id || ''),
+        media_ids: JSON.stringify(mediaIds),
+        jumlah_unit: Math.max(1, Number(ln.jumlah_unit || 1)),
+        tanggal_awal: String(ln.tanggal_awal || ''),
+        tanggal_akhir: String(ln.tanggal_akhir || ''),
+        pola_hari: ln.pola_hari === 'HARI_KERJA' ? 'HARI_KERJA' : 'SETIAP_HARI',
+        target_tayang: targetVal
+      });
+      newBaris.push(boRec);
+      newBarisResponse.push({
+        id: boRec.id, created_at: boRec.created_at, updated_at: boRec.updated_at,
+        created_by: boRec.created_by, aktif: true, order_id: boRec.order_id,
+        brand: boRec.brand, rute_id: boRec.rute_id, tipe_bus_id: boRec.tipe_bus_id,
+        media_ids: mediaIds, jumlah_unit: boRec.jumlah_unit, tanggal_awal: boRec.tanggal_awal,
+        tanggal_akhir: boRec.tanggal_akhir, pola_hari: boRec.pola_hari,
+        target_tayang: targetVal === '' ? null : Number(targetVal)
+      });
+
+      var armadas = Array.isArray(ln.armada_ids) ? ln.armada_ids : [];
+      for (var a = 0; a < armadas.length; a++) {
+        for (var m = 0; m < mediaIds.length; m++) {
+          newUnits.push(buildBaseRecord(user.username, now, {
+            baris_order_id: boRec.id,
+            armada_id: String(armadas[a]),
+            media_id: String(mediaIds[m]),
+            status: 'DIJADWALKAN_PASANG',
+            target_tayang: targetVal,
+            tanggal_mulai_tayang: '',
+            tanggal_akhir_hitung: '',
+            induk_unit_id: '',
+            status_nobody: 'DIUSULKAN'
+          }));
+        }
+      }
+    }
+
+    appendRows('BarisOrder', newBaris);
+    if (newUnits.length > 0) appendRows('UnitMedia', newUnits);
+    invalidateEntityCache('Order');
+    invalidateEntityCache('BarisOrder');
+    invalidateEntityCache('UnitMedia');
+    writeAudit(user.username, 'Order', orderRec.id, 'CREATE', '', noOrder + ' (' + newBaris.length + ' baris)', 'Buat order baru');
+
+    return { ok: true, data: { order: orderRec, barisOrders: newBarisResponse, unitMedia: newUnits }, error: null };
+  });
+}
+
+function handleAssignUnitMedia(user, payload) {
+  var barisOrderId = String(payload.baris_order_id || '');
+  var armadaIds = payload.armada_ids || [];
+  if (!barisOrderId || armadaIds.length === 0) {
+    return { ok: false, data: null, error: 'Baris order dan minimal satu nomor body wajib dipilih.' };
+  }
+  return withScriptLock(function () {
+    var bo = getRowById('BarisOrder', barisOrderId);
+    if (!bo) return { ok: false, data: null, error: 'Baris order tidak ditemukan.' };
+    var mediaIds = [];
+    try { mediaIds = JSON.parse(String(bo.media_ids || '[]')); } catch (e) { mediaIds = []; }
+    var existing = readSheetRaw('UnitMedia');
+    var now = nowIso();
+    var created = [];
+    for (var i = 0; i < armadaIds.length; i++) {
+      for (var m = 0; m < mediaIds.length; m++) {
+        var dup = existing.some(function (u) {
+          return toBool(u.aktif) && u.baris_order_id === barisOrderId && u.armada_id === armadaIds[i] && u.media_id === mediaIds[m] && u.status !== 'DIGANTI' && u.status !== 'DILEPAS';
+        });
+        if (dup) continue;
+        created.push(buildBaseRecord(user.username, now, {
+          baris_order_id: barisOrderId,
+          armada_id: String(armadaIds[i]),
+          media_id: String(mediaIds[m]),
+          status: 'DIJADWALKAN_PASANG',
+          target_tayang: bo.target_tayang,
+          tanggal_mulai_tayang: '',
+          tanggal_akhir_hitung: '',
+          induk_unit_id: '',
+          status_nobody: 'DIUSULKAN'
+        }));
+      }
+    }
+    if (created.length > 0) appendRows('UnitMedia', created);
+    invalidateEntityCache('UnitMedia');
+    writeAudit(user.username, 'UnitMedia', barisOrderId, 'ASSIGN_BUS', '', armadaIds.length + ' bus diusulkan', 'Pemilihan nomor body');
+    return { ok: true, data: created, error: null };
+  });
+}
+
+function handleCreateTugas(user, payload) {
+  var jenis = String(payload.jenis || 'PEMASANGAN').toUpperCase();
+  var barisOrderId = String(payload.baris_order_id || '');
+  var armadaId = String(payload.armada_id || '');
+  var petugasId = String(payload.petugas_id || '').trim();
+  var tanggalJadwal = String(payload.tanggal_jadwal || '');
+  var depoPoolId = String(payload.depo_pool_id || '');
+  if (!barisOrderId || !armadaId || !tanggalJadwal || !depoPoolId) {
+    return { ok: false, data: null, error: 'Bus, tanggal jadwal, dan depo/pool wajib diisi.' };
+  }
+  return withScriptLock(function () {
+    if (jenis === 'PELEPASAN') {
+      var units = readSheetRaw('UnitMedia');
+      var hasLepas = units.some(function (u) {
+        return toBool(u.aktif) && u.baris_order_id === barisOrderId && u.armada_id === armadaId && u.status === 'DIJADWALKAN_LEPAS';
+      });
+      if (!hasLepas) {
+        return { ok: false, data: null, error: 'Tidak ada UnitMedia berstatus DIJADWALKAN_LEPAS pada bus ini.' };
+      }
+    }
+    var existing = readSheetRaw('Tugas');
+    var dup = existing.some(function (t) {
+      return toBool(t.aktif) && t.jenis === jenis && t.baris_order_id === barisOrderId && t.armada_id === armadaId && ['DISETUJUI', 'DIBATALKAN'].indexOf(t.status) === -1;
+    });
+    if (dup) {
+      return { ok: false, data: null, error: 'Bus ini sudah memiliki tugas ' + jenis + ' aktif.' };
+    }
+    var rec = buildBaseRecord(user.username, nowIso(), {
+      jenis: jenis, baris_order_id: barisOrderId, armada_id: armadaId,
+      petugas_id: petugasId, tanggal_jadwal: tanggalJadwal, depo_pool_id: depoPoolId, status: 'DIJADWALKAN'
+    });
+    appendRows('Tugas', [rec]);
+    invalidateEntityCache('Tugas');
+    writeAudit(user.username, 'Tugas', rec.id, 'CREATE', '', jenis + ' · ' + tanggalJadwal, 'Penjadwalan tugas');
+    return { ok: true, data: rec, error: null };
+  });
+}
+
+function handleRescheduleTugas(user, payload) {
+  var tugasId = String(payload.tugas_id || '');
+  var tanggalBaru = String(payload.tanggal_baru || '');
+  var alasanId = String(payload.alasan_id || '');
+  var catatan = String(payload.catatan || '').trim();
+  if (!alasanId) return { ok: false, data: null, error: 'Alasan penjadwalan ulang wajib dipilih.' };
+  if (!tanggalBaru) return { ok: false, data: null, error: 'Tanggal jadwal baru wajib diisi.' };
+
+  return withScriptLock(function () {
+    var target = getRowById('Tugas', tugasId);
+    if (!target) return { ok: false, data: null, error: 'Tugas tidak ditemukan.' };
+    var tanggalLama = String(target.tanggal_jadwal || '');
+    var patch = { tanggal_jadwal: tanggalBaru, status: 'DIJADWALKAN', updated_at: nowIso() };
+    if (payload.depo_pool_id) patch.depo_pool_id = String(payload.depo_pool_id);
+    if (payload.hasOwnProperty('petugas_id')) patch.petugas_id = String(payload.petugas_id || '').trim();
+    updateRowById('Tugas', tugasId, patch);
+    var riwayat = buildBaseRecord(user.username, nowIso(), {
+      tugas_id: tugasId, tanggal_lama: tanggalLama, tanggal_baru: tanggalBaru, alasan_id: alasanId, catatan: catatan
+    });
+    appendRows('RiwayatJadwal', [riwayat]);
+    invalidateEntityCache('Tugas');
+    invalidateEntityCache('RiwayatJadwal');
+    writeAudit(user.username, 'Tugas', tugasId, 'RESCHEDULE', tanggalLama, tanggalBaru, catatan || alasanId);
+    return { ok: true, data: { tugas: getRowById('Tugas', tugasId), riwayat: riwayat }, error: null };
+  });
+}
+
+function handleReplacePreActiveBus(user, payload) {
+  var tugasId = String(payload.tugas_id || '');
+  var newArmadaId = String(payload.armada_id_baru || '');
+  var alasanId = String(payload.alasan_id || '');
+  var catatan = String(payload.catatan || '').trim();
+  if (!alasanId) return { ok: false, data: null, error: 'Alasan penggantian bus (GANTI_BUS) wajib dipilih.' };
+
+  return withScriptLock(function () {
+    var target = getRowById('Tugas', tugasId);
+    if (!target) return { ok: false, data: null, error: 'Tugas tidak ditemukan.' };
+    var units = readSheetRaw('UnitMedia');
+    var praAktif = units.filter(function (u) {
+      return toBool(u.aktif) && u.baris_order_id === target.baris_order_id && u.armada_id === target.armada_id && u.status === 'DIJADWALKAN_PASANG';
+    });
+    if (praAktif.length === 0) {
+      return { ok: false, data: null, error: 'Hanya bus pra-aktif (DIJADWALKAN_PASANG) yang dapat diganti langsung.' };
+    }
+    var oldArmadaId = target.armada_id;
+    var now = nowIso();
+    updateRowById('Tugas', tugasId, { armada_id: newArmadaId, updated_at: now });
+    for (var i = 0; i < praAktif.length; i++) {
+      praAktif[i].armada_id = newArmadaId;
+      praAktif[i].status_nobody = 'DIUSULKAN';
+      praAktif[i].updated_at = now;
+      updateRowById('UnitMedia', praAktif[i].id, { armada_id: newArmadaId, status_nobody: 'DIUSULKAN', updated_at: now });
+    }
+    invalidateEntityCache('Tugas');
+    invalidateEntityCache('UnitMedia');
+    writeAudit(user.username, 'Tugas', tugasId, 'GANTI_BUS_PRA_AKTIF', oldArmadaId, newArmadaId, catatan || alasanId);
+    return { ok: true, data: { tugas: getRowById('Tugas', tugasId), unitMedia: praAktif }, error: null };
+  });
+}
+
+function handleRecordKunjunganGagal(user, payload) {
+  var tugasId = String(payload.tugas_id || '');
+  var tanggal = String(payload.tanggal || nowIso().slice(0, 10));
+  var alasanId = String(payload.alasan_id || '');
+  var catatan = String(payload.catatan || '').trim();
+  if (!alasanId) return { ok: false, data: null, error: 'Alasan kunjungan gagal wajib dipilih.' };
+
+  return withScriptLock(function () {
+    var target = getRowById('Tugas', tugasId);
+    if (!target) return { ok: false, data: null, error: 'Tugas tidak ditemukan.' };
+    if (user.peran === 'PETUGAS' && target.petugas_id && target.petugas_id !== user.id) {
+      return { ok: false, data: null, error: 'Akses ditolak. Tugas ini dikhususkan bagi petugas lain.' };
+    }
+    var rec = buildBaseRecord(user.username, nowIso(), {
+      tugas_id: tugasId, tanggal: tanggal, alasan_id: alasanId, catatan: catatan
+    });
+    appendRows('KunjunganGagal', [rec]);
+    updateRowById('Tugas', tugasId, { status: 'DIJADWALKAN', updated_at: nowIso() });
+    invalidateEntityCache('KunjunganGagal');
+    invalidateEntityCache('Tugas');
+    writeAudit(user.username, 'KunjunganGagal', rec.id, 'CREATE', '', tanggal, catatan || alasanId);
+    return { ok: true, data: { tugas: getRowById('Tugas', tugasId), kunjunganGagal: rec }, error: null };
+  });
+}
+
+function handleCancelTugas(user, payload) {
+  var tugasId = String(payload.tugas_id || '');
+  var alasanId = String(payload.alasan_id || '');
+  var catatan = String(payload.catatan || '').trim();
+  if (!alasanId) return { ok: false, data: null, error: 'Alasan pembatalan wajib dipilih.' };
+  return withScriptLock(function () {
+    var target = getRowById('Tugas', tugasId);
+    if (!target) return { ok: false, data: null, error: 'Tugas tidak ditemukan.' };
+    updateRowById('Tugas', tugasId, { status: 'DIBATALKAN', updated_at: nowIso() });
+    invalidateEntityCache('Tugas');
+    writeAudit(user.username, 'Tugas', tugasId, 'CANCEL', '', 'DIBATALKAN', catatan || alasanId);
+    return { ok: true, data: getRowById('Tugas', tugasId), error: null };
+  });
+}
+
+// =========================================================================
+// TAHAP 3: EKSEKUSI LAPANGAN, FOTO DRIVE, TANDA TANGAN, & BERITA ACARA
+// =========================================================================
+
+function safeParseJsonArray(val) {
+  if (Array.isArray(val)) return val;
+  if (!val) return [];
+  try {
+    var parsed = JSON.parse(String(val));
+    return Array.isArray(parsed) ? parsed : [];
+  } catch (e) {
+    return [];
+  }
+}
+
+function saveBase64ToDrive(kind, yearMonth, filename, dataUrlOrBase64, defaultMime) {
+  var raw = String(dataUrlOrBase64 || '');
+  var mimeType = defaultMime || 'application/octet-stream';
+  var base64Part = raw;
+  if (raw.indexOf('data:') === 0 && raw.indexOf(';base64,') !== -1) {
+    var parts = raw.split(';base64,');
+    mimeType = parts[0].replace('data:', '');
+    base64Part = parts[1];
+  }
+  var bytes = Utilities.base64Decode(base64Part);
+  var blob = Utilities.newBlob(bytes, mimeType, filename);
+  var folder = getMonthlyFolder(kind, yearMonth);
+  var file = folder.createFile(blob);
+  file.setSharing(DriveApp.Access.ANYONE_WITH_LINK, DriveApp.Permission.VIEW);
+  return { fileId: file.getId(), url: file.getUrl(), sizeKb: Math.round(bytes.length / 1024) };
+}
+
+function getOrderAndBodyNorm(tugas) {
+  var bo = getRowById('BarisOrder', tugas.baris_order_id);
+  var ord = bo ? getRowById('Order', bo.order_id) : null;
+  var arm = getRowById('Armada', tugas.armada_id);
+  var noOrder = ord ? String(ord.no_order || 'ORDER').replace(/[^A-Za-z0-9\-]/g, '') : 'ORDER';
+  var bodyNorm = arm ? String(arm.nomor_body_norm || normalizeNomorBody(arm.nomor_body)) : 'BUS';
+  return { noOrder: noOrder, bodyNorm: bodyNorm };
+}
+
+function sanitizeFileSegment(str) {
+  return String(str || '').replace(/[^A-Za-z0-9_\-]/g, '').slice(0, 40) || 'item';
+}
+
+function handleStartTugas(user, payload) {
+  var tugasId = String(payload.tugas_id || '');
+  return withScriptLock(function () {
+    var target = getRowById('Tugas', tugasId);
+    if (!target) return { ok: false, data: null, error: 'Tugas tidak ditemukan.' };
+    if (user.peran === 'PETUGAS' && target.petugas_id && target.petugas_id !== user.id) {
+      return { ok: false, data: null, error: 'Akses ditolak. Tugas ini dikhususkan bagi petugas lain.' };
+    }
+    if (target.status === 'DIJADWALKAN' || target.status === 'PERLU_REVISI') {
+      var oldStatus = target.status;
+      updateRowById('Tugas', tugasId, { status: 'BERLANGSUNG', updated_at: nowIso() });
+      invalidateEntityCache('Tugas');
+      writeAudit(user.username, 'Tugas', tugasId, 'MULAI_TUGAS', oldStatus, 'BERLANGSUNG', 'Petugas memulai eksekusi lapangan');
+    }
+    return { ok: true, data: getRowById('Tugas', tugasId), error: null };
+  });
+}
+
+function handleUploadFoto(user, payload) {
+  var clientId = String(payload.client_id || Utilities.getUuid());
+  var tugasId = String(payload.tugas_id || '');
+  return withScriptLock(function () {
+    var target = getRowById('Tugas', tugasId);
+    if (!target) return { ok: false, data: null, error: 'Tugas tidak ditemukan.' };
+    if (user.peran === 'PETUGAS' && target.petugas_id && target.petugas_id !== user.id) {
+      return { ok: false, data: null, error: 'Akses ditolak. Tugas ini dikhususkan bagi petugas lain.' };
+    }
+
+    // Idempoten per client_id agar retry offline tidak pernah menduplikasi foto
+    var existingRows = readSheetRaw('Foto');
+    for (var i = 0; i < existingRows.length; i++) {
+      if (toBool(existingRows[i].aktif) && existingRows[i].client_id === clientId) {
+        return { ok: true, data: existingRows[i], error: null };
+      }
+    }
+
+    var kategori = String(payload.kategori || 'SESUDAH').toUpperCase();
+    var sisi = String(payload.sisi || 'Umum').trim();
+    var waktuAmbil = String(payload.waktu_ambil || nowIso());
+    var depoPool = String(payload.depo_pool || '').trim();
+    var dataBase64 = String(payload.data_base64 || '');
+    if (!dataBase64) return { ok: false, data: null, error: 'Data foto kosong.' };
+
+    var maxHardKb = Number(getSetelanValue('foto_batas_keras_kb') || 1000);
+    var estKb = Number(payload.ukuran_kb || 0);
+    if (estKb > maxHardKb) {
+      return { ok: false, data: null, error: 'Ukuran foto (' + estKb + ' KB) melebihi batas keras ' + maxHardKb + ' KB.' };
+    }
+
+    var meta = getOrderAndBodyNorm(target);
+    var yearMonth = waktuAmbil.slice(0, 7) || nowIso().slice(0, 7);
+    var filename = meta.noOrder + '_' + meta.bodyNorm + '_' + sanitizeFileSegment(kategori) + '_' + sanitizeFileSegment(clientId) + '.jpg';
+    var saved = saveBase64ToDrive('Foto', yearMonth, filename, dataBase64, 'image/jpeg');
+    if (saved.sizeKb > maxHardKb) {
+      return { ok: false, data: null, error: 'Ukuran file foto (' + saved.sizeKb + ' KB) melebihi batas keras ' + maxHardKb + ' KB.' };
+    }
+
+    var rec = buildBaseRecord(user.username, nowIso(), {
+      tugas_id: tugasId,
+      kategori: kategori,
+      sisi: sisi,
+      drive_file_id: saved.fileId,
+      url: saved.url,
+      waktu_ambil: waktuAmbil,
+      depo_pool: depoPool,
+      ukuran_kb: saved.sizeKb || estKb,
+      client_id: clientId
+    });
+    appendRows('Foto', [rec]);
+    invalidateEntityCache('Foto');
+    writeAudit(user.username, 'Foto', rec.id, 'UPLOAD', '', kategori + ' · ' + sisi + ' (' + rec.ukuran_kb + ' KB)', 'Dokumentasi lapangan');
+    return { ok: true, data: rec, error: null };
+  });
+}
+
+function handleUploadTandaTangan(user, payload) {
+  var tugasId = String(payload.tugas_id || '');
+  var slot = sanitizeFileSegment(String(payload.slot || 'petugas').toLowerCase());
+  var clientId = sanitizeFileSegment(String(payload.client_id || Utilities.getUuid()));
+  var dataBase64 = String(payload.data_base64 || '');
+  if (!dataBase64) return { ok: false, data: null, error: 'Data tanda tangan kosong.' };
+
+  return withScriptLock(function () {
+    var target = getRowById('Tugas', tugasId);
+    if (!target) return { ok: false, data: null, error: 'Tugas tidak ditemukan.' };
+    if (user.peran === 'PETUGAS' && target.petugas_id && target.petugas_id !== user.id) {
+      return { ok: false, data: null, error: 'Akses ditolak.' };
+    }
+    var yearMonth = nowIso().slice(0, 7);
+    var filename = 'TTD_' + sanitizeFileSegment(tugasId) + '_' + slot + '_' + clientId + '.png';
+    var saved = saveBase64ToDrive('BA', yearMonth, filename, dataBase64, 'image/png');
+    return { ok: true, data: { tugas_id: tugasId, slot: slot, file_id: saved.fileId, url: saved.url }, error: null };
+  });
+}
+
+function handleSubmitBeritaAcara(user, payload) {
+  var tugasId = String(payload.tugas_id || '');
+  return withScriptLock(function () {
+    var target = getRowById('Tugas', tugasId);
+    if (!target) return { ok: false, data: null, error: 'Tugas tidak ditemukan.' };
+    if (user.peran === 'PETUGAS' && target.petugas_id && target.petugas_id !== user.id) {
+      return { ok: false, data: null, error: 'Akses ditolak. Tugas ini dikhususkan bagi petugas lain.' };
+    }
+
+    var now = nowIso();
+    var tanggal = String(payload.tanggal || now.slice(0, 10));
+    var checklistKerusakan = safeParseJsonArray(payload.checklist_kerusakan);
+    var checklistNote = safeParseJsonArray(payload.checklist_note);
+
+    var ttdPetugasUrl = String(payload.ttd_petugas_url || '');
+    var ttdMitraUrl = String(payload.ttd_mitra_url || '');
+    var ttdK3Url = String(payload.ttd_k3_url || '');
+    if (!ttdPetugasUrl || !ttdMitraUrl) {
+      return { ok: false, data: null, error: 'Tanda tangan Petugas dan Mitra/Agency wajib diisi.' };
+    }
+
+    var meta = getOrderAndBodyNorm(target);
+    var yearMonth = tanggal.slice(0, 7) || now.slice(0, 7);
+    var clientId = sanitizeFileSegment(String(payload.client_id || Utilities.getUuid()));
+
+    // Simpan TTD jika masih berupa data URL
+    if (ttdPetugasUrl.indexOf('data:image/') === 0) {
+      ttdPetugasUrl = saveBase64ToDrive('BA', yearMonth, 'TTD_' + meta.noOrder + '_' + meta.bodyNorm + '_petugas_' + clientId + '.png', ttdPetugasUrl, 'image/png').url;
+    }
+    if (ttdMitraUrl.indexOf('data:image/') === 0) {
+      ttdMitraUrl = saveBase64ToDrive('BA', yearMonth, 'TTD_' + meta.noOrder + '_' + meta.bodyNorm + '_mitra_' + clientId + '.png', ttdMitraUrl, 'image/png').url;
+    }
+    if (ttdK3Url && ttdK3Url.indexOf('data:image/') === 0) {
+      ttdK3Url = saveBase64ToDrive('BA', yearMonth, 'TTD_' + meta.noOrder + '_' + meta.bodyNorm + '_k3_' + clientId + '.png', ttdK3Url, 'image/png').url;
+    }
+
+    var pdfUrl = String(payload.pdf_url || '');
+    var pdfBase64 = String(payload.pdf_base64 || '');
+    if (pdfBase64) {
+      var pdfName = 'BA_' + meta.noOrder + '_' + meta.bodyNorm + '_' + target.jenis + '_' + clientId + '.pdf';
+      pdfUrl = saveBase64ToDrive('BA', yearMonth, pdfName, pdfBase64, 'application/pdf').url;
+    }
+
+    var existingList = readSheetRaw('BeritaAcara');
+    var existing = null;
+    for (var i = 0; i < existingList.length; i++) {
+      if (toBool(existingList[i].aktif) && existingList[i].tugas_id === tugasId) {
+        existing = existingList[i];
+        break;
+      }
+    }
+
+    var fields = {
+      tugas_id: tugasId,
+      jenis: target.jenis,
+      tanggal: tanggal,
+      waktu_mulai: String(payload.waktu_mulai || now),
+      waktu_selesai: String(payload.waktu_selesai || now),
+      depo_pool: String(payload.depo_pool || ''),
+      checklist_kerusakan: JSON.stringify(checklistKerusakan),
+      checklist_note: JSON.stringify(checklistNote),
+      nama_mitra: String(payload.nama_mitra || '').trim(),
+      bidang_mitra: String(payload.bidang_mitra || '').trim(),
+      nama_k3: String(payload.nama_k3 || '').trim(),
+      nik_k3: String(payload.nik_k3 || '').trim(),
+      ttd_petugas_url: ttdPetugasUrl,
+      ttd_mitra_url: ttdMitraUrl,
+      ttd_k3_url: ttdK3Url,
+      pdf_url: pdfUrl || (existing ? existing.pdf_url : ''),
+      status: 'BA_DIKIRIM',
+      alasan_penolakan: '',
+      disetujui_oleh: existing ? existing.disetujui_oleh : '',
+      tanggal_persetujuan: existing ? existing.tanggal_persetujuan : '',
+      updated_at: now
+    };
+
+    var savedBa;
+    if (existing) {
+      updateRowById('BeritaAcara', existing.id, fields);
+      savedBa = getRowById('BeritaAcara', existing.id);
+    } else {
+      savedBa = buildBaseRecord(user.username, now, fields);
+      appendRows('BeritaAcara', [savedBa]);
+    }
+
+    updateRowById('Tugas', tugasId, { status: 'BA_DIKIRIM', updated_at: now });
+    var updatedUnits = [];
+    if (target.jenis === 'PEMASANGAN') {
+      var allUnits = readSheetRaw('UnitMedia');
+      for (var u = 0; u < allUnits.length; u++) {
+        var um = allUnits[u];
+        if (toBool(um.aktif) && um.baris_order_id === target.baris_order_id && um.armada_id === target.armada_id && um.status === 'DIJADWALKAN_PASANG') {
+          updateRowById('UnitMedia', um.id, { status: 'MENUNGGU_PERSETUJUAN', updated_at: now });
+          um.status = 'MENUNGGU_PERSETUJUAN';
+          um.updated_at = now;
+          updatedUnits.push(um);
+        }
+      }
+    }
+
+    invalidateEntityCache('BeritaAcara');
+    invalidateEntityCache('Tugas');
+    invalidateEntityCache('UnitMedia');
+    writeAudit(user.username, 'BeritaAcara', savedBa.id, 'SUBMIT', '', target.jenis + ' · BA_DIKIRIM', 'Kirim Berita Acara lapangan');
+
+    savedBa.checklist_kerusakan = checklistKerusakan;
+    savedBa.checklist_note = checklistNote;
+    return {
+      ok: true,
+      data: { beritaAcara: savedBa, tugas: getRowById('Tugas', tugasId), unitMedia: updatedUnits },
+      error: null
+    };
+  });
+}
+
+function handleUnlockBeritaAcaraDraft(user, payload) {
+  var tugasId = String(payload.tugas_id || '');
+  var alasanId = String(payload.alasan_id || '');
+  var catatan = String(payload.catatan || '').trim();
+  if (!alasanId) {
+    return { ok: false, data: null, error: 'Wajib memilih alasan revisi (REVISI_BA) sebelum membuka kunci tanda tangan.' };
+  }
+  return withScriptLock(function () {
+    writeAudit(user.username, 'BeritaAcara', tugasId, 'UNLOCK_REVISI', 'TERKUNCI', 'TERBUKA', catatan || alasanId);
+    return { ok: true, data: { unlocked: true }, error: null };
+  });
+}
+
+function handleApproveBeritaAcara(user, payload) {
+  var baId = String(payload.ba_id || '');
+  var tglMulaiOverride = String(payload.tanggal_mulai_tayang || '').trim();
+  return withScriptLock(function () {
+    var ba = getRowById('BeritaAcara', baId);
+    if (!ba) return { ok: false, data: null, error: 'Berita Acara tidak ditemukan.' };
+    var target = getRowById('Tugas', ba.tugas_id);
+    if (!target) return { ok: false, data: null, error: 'Tugas terkait tidak ditemukan.' };
+
+    var now = nowIso();
+    var mulaiTayang = tglMulaiOverride || String(ba.tanggal || now.slice(0, 10));
+    updateRowById('BeritaAcara', baId, {
+      status: 'DISETUJUI',
+      alasan_penolakan: '',
+      disetujui_oleh: user.nama,
+      tanggal_persetujuan: now,
+      updated_at: now
+    });
+    updateRowById('Tugas', target.id, { status: 'DISETUJUI', updated_at: now });
+
+    var allUnits = readSheetRaw('UnitMedia');
+    var updatedUnits = [];
+    for (var i = 0; i < allUnits.length; i++) {
+      var um = allUnits[i];
+      if (!toBool(um.aktif) || um.baris_order_id !== target.baris_order_id || um.armada_id !== target.armada_id) continue;
+      if (target.jenis === 'PEMASANGAN' && ['DIJADWALKAN_PASANG', 'MENUNGGU_PERSETUJUAN'].indexOf(um.status) !== -1) {
+        updateRowById('UnitMedia', um.id, {
+          status: 'AKTIF',
+          status_nobody: 'TERKONFIRMASI',
+          tanggal_mulai_tayang: mulaiTayang,
+          updated_at: now
+        });
+        um.status = 'AKTIF';
+        um.status_nobody = 'TERKONFIRMASI';
+        um.tanggal_mulai_tayang = mulaiTayang;
+        um.updated_at = now;
+        updatedUnits.push(um);
+      } else if (target.jenis === 'PELEPASAN' && um.status === 'DIJADWALKAN_LEPAS') {
+        updateRowById('UnitMedia', um.id, { status: 'DILEPAS', updated_at: now });
+        um.status = 'DILEPAS';
+        um.updated_at = now;
+        updatedUnits.push(um);
+      }
+    }
+
+    invalidateEntityCache('BeritaAcara');
+    invalidateEntityCache('Tugas');
+    invalidateEntityCache('UnitMedia');
+    writeAudit(user.username, 'BeritaAcara', baId, 'APPROVE', 'BA_DIKIRIM', 'DISETUJUI (' + updatedUnits.length + ' UnitMedia)', 'Mulai tayang: ' + mulaiTayang);
+
+    var refreshedBa = getRowById('BeritaAcara', baId);
+    refreshedBa.checklist_kerusakan = safeParseJsonArray(refreshedBa.checklist_kerusakan);
+    refreshedBa.checklist_note = safeParseJsonArray(refreshedBa.checklist_note);
+    return {
+      ok: true,
+      data: { beritaAcara: refreshedBa, tugas: getRowById('Tugas', target.id), unitMedia: updatedUnits },
+      error: null
+    };
+  });
+}
+
+function handleRejectBeritaAcara(user, payload) {
+  var baId = String(payload.ba_id || '');
+  var alasanId = String(payload.alasan_id || '');
+  var catatan = String(payload.catatan || '').trim();
+  if (!alasanId) {
+    return { ok: false, data: null, error: 'Wajib memilih alasan penolakan/revisi dari master alasan.' };
+  }
+  return withScriptLock(function () {
+    var ba = getRowById('BeritaAcara', baId);
+    if (!ba) return { ok: false, data: null, error: 'Berita Acara tidak ditemukan.' };
+    var target = getRowById('Tugas', ba.tugas_id);
+    if (!target) return { ok: false, data: null, error: 'Tugas terkait tidak ditemukan.' };
+
+    var alasanRow = getRowById('AlasanPerubahan', alasanId);
+    var alasanNama = alasanRow ? alasanRow.nama : alasanId;
+    var fullReason = alasanNama + (catatan ? ' · ' + catatan : '');
+    var now = nowIso();
+
+    updateRowById('BeritaAcara', baId, { status: 'PERLU_REVISI', alasan_penolakan: fullReason, updated_at: now });
+    updateRowById('Tugas', target.id, { status: 'PERLU_REVISI', updated_at: now });
+    invalidateEntityCache('BeritaAcara');
+    invalidateEntityCache('Tugas');
+    writeAudit(user.username, 'BeritaAcara', baId, 'REJECT', 'BA_DIKIRIM', 'PERLU_REVISI', fullReason);
+
+    var refreshedBa = getRowById('BeritaAcara', baId);
+    refreshedBa.checklist_kerusakan = safeParseJsonArray(refreshedBa.checklist_kerusakan);
+    refreshedBa.checklist_note = safeParseJsonArray(refreshedBa.checklist_note);
+    return {
+      ok: true,
+      data: { beritaAcara: refreshedBa, tugas: getRowById('Tugas', target.id) },
+      error: null
+    };
+  });
+}
+
+function handleListMaster(user, payload) {
+  var entity = String(payload.entity || '');
+  if (MASTER_ENTITIES.indexOf(entity) === -1) {
+    return { ok: false, data: null, error: 'Entitas tidak valid: ' + entity };
+  }
+  var rows = readSheet(entity);
+  var page = Number(payload.page || 0);
+  var pageSize = Number(payload.pageSize || 0);
+  if (page > 0 && pageSize > 0) {
+    var start = (page - 1) * pageSize;
+    return {
+      ok: true,
+      data: { items: rows.slice(start, start + pageSize), total: rows.length, page: page, pageSize: pageSize },
+      error: null
+    };
+  }
+  return { ok: true, data: rows, error: null };
+}
+
+function handleSaveMaster(user, payload) {
+  var entity = String(payload.entity || '');
+  var item = payload.item || {};
+  if (MASTER_ENTITIES.indexOf(entity) === -1) {
+    return { ok: false, data: null, error: 'Entitas tidak valid.' };
+  }
+
+  return withScriptLock(function () {
+    var now = nowIso();
+    var rows = readSheet(entity);
+
+    // Validasi spesifik & normalisasi
+    if (entity === 'Armada') {
+      item.nomor_body = String(item.nomor_body || '').trim();
+      item.nomor_body_norm = normalizeNomorBody(item.nomor_body);
+      if (!item.nomor_body_norm || !item.jenis_bus_id) {
+        return { ok: false, data: null, error: 'Nomor body dan Jenis Bus wajib diisi.' };
+      }
+      var dupArmada = rows.some(function (r) {
+        return r.id !== item.id && r.nomor_body_norm === item.nomor_body_norm;
+      });
+      if (dupArmada) {
+        return { ok: false, data: null, error: 'Nomor body ' + item.nomor_body + ' sudah terdaftar.' };
+      }
+    } else if (entity === 'Rute') {
+      item.kode_rute = String(item.kode_rute || '').trim().toUpperCase();
+      if (!item.kode_rute || !item.nama_rute) {
+        return { ok: false, data: null, error: 'Kode rute dan nama rute wajib diisi.' };
+      }
+      var dupRute = rows.some(function (r) {
+        return r.id !== item.id && String(r.kode_rute || '').toUpperCase() === item.kode_rute;
+      });
+      if (dupRute) {
+        return { ok: false, data: null, error: 'Kode rute ' + item.kode_rute + ' sudah ada.' };
+      }
+    } else if (entity === 'Renop') {
+      item.jumlah = Number(item.jumlah || 0);
+      if (!item.rute_id || !item.jenis_bus_id || isNaN(item.jumlah) || item.jumlah < 0) {
+        return { ok: false, data: null, error: 'Rute, Jenis Bus, dan jumlah valid wajib diisi.' };
+      }
+    } else if (entity === 'ChecklistNote') {
+      item.urutan = Number(item.urutan || rows.length + 1);
+    }
+
+    var allowedFields = SCHEMAS[entity].filter(function (f) { return BASE_FIELDS.indexOf(f) === -1; });
+    var cleanData = {};
+    for (var i = 0; i < allowedFields.length; i++) {
+      var f = allowedFields[i];
+      if (item.hasOwnProperty(f)) cleanData[f] = item[f];
+    }
+
+    if (item.id) {
+      var oldRow = getRowById(entity, item.id);
+      if (!oldRow) {
+        return { ok: false, data: null, error: 'Data tidak ditemukan.' };
+      }
+      cleanData.updated_at = now;
+      updateRowById(entity, item.id, cleanData);
+      invalidateEntityCache(entity);
+      var updated = getRowById(entity, item.id);
+      writeAudit(user.username, entity, item.id, 'UPDATE', JSON.stringify(oldRow), JSON.stringify(updated), payload.alasan || 'Perubahan master data');
+      return { ok: true, data: updated, error: null };
+    } else {
+      var newRec = buildBaseRecord(user.username, now, cleanData);
+      appendRows(entity, [newRec]);
+      invalidateEntityCache(entity);
+      writeAudit(user.username, entity, newRec.id, 'CREATE', '', JSON.stringify(newRec), payload.alasan || 'Tambah master data');
+      return { ok: true, data: newRec, error: null };
+    }
+  });
+}
+
+function handleSetMasterActive(user, payload) {
+  var entity = String(payload.entity || '');
+  var id = String(payload.id || '');
+  var aktif = !!payload.aktif;
+  if (MASTER_ENTITIES.indexOf(entity) === -1 || !id) {
+    return { ok: false, data: null, error: 'Parameter tidak valid.' };
+  }
+  return withScriptLock(function () {
+    var oldRow = getRowById(entity, id);
+    if (!oldRow) return { ok: false, data: null, error: 'Data tidak ditemukan.' };
+    updateRowById(entity, id, { aktif: aktif, updated_at: nowIso() });
+    invalidateEntityCache(entity);
+    writeAudit(user.username, entity, id, aktif ? 'RESTORE' : 'DEACTIVATE', String(oldRow.aktif), String(aktif), payload.alasan || '');
+    return { ok: true, data: getRowById(entity, id), error: null };
+  });
+}
+
+function handleDeleteMasterPermanent(user, payload) {
+  var entity = String(payload.entity || '');
+  var id = String(payload.id || '');
+  if (MASTER_ENTITIES.indexOf(entity) === -1 || !id) {
+    return { ok: false, data: null, error: 'Parameter tidak valid.' };
+  }
+
+  // Cek apakah sudah dipakai entitas lain
+  var refs = REFERENCE_MAP[entity] || [];
+  for (var i = 0; i < refs.length; i++) {
+    var refRows = readSheetRaw(refs[i].sheet);
+    var used = refRows.some(function (r) { return String(r[refs[i].field] || '') === id; });
+    if (used) {
+      return {
+        ok: false,
+        data: null,
+        error: 'Data tidak dapat dihapus permanen karena sudah digunakan pada tabel ' + refs[i].sheet + '. Gunakan nonaktifkan.'
+      };
+    }
+  }
+
+  return withScriptLock(function () {
+    var oldRow = getRowById(entity, id);
+    if (!oldRow) return { ok: false, data: null, error: 'Data tidak ditemukan.' };
+    deleteRowById(entity, id);
+    invalidateEntityCache(entity);
+    writeAudit(user.username, entity, id, 'DELETE_PERMANENT', JSON.stringify(oldRow), '', payload.alasan || 'Hapus permanen data belum terpakai');
+    return { ok: true, data: { deleted: id }, error: null };
+  });
+}
+
+function handleSaveMatriksMediaBatch(user, payload) {
+  var entries = payload.entries || []; // [{tipe_bus_id, jenis_bus_id, media_id, tersedia}]
+  return withScriptLock(function () {
+    var now = nowIso();
+    var existing = readSheetRaw('MatriksMedia');
+    var map = {};
+    for (var i = 0; i < existing.length; i++) {
+      var k = existing[i].tipe_bus_id + '|' + (existing[i].jenis_bus_id || '') + '|' + existing[i].media_id;
+      map[k] = existing[i];
+    }
+
+    var toAppend = [];
+    for (var j = 0; j < entries.length; j++) {
+      var e = entries[j];
+      var key = e.tipe_bus_id + '|' + (e.jenis_bus_id || '') + '|' + e.media_id;
+      if (map[key]) {
+        map[key].tersedia = !!e.tersedia;
+        map[key].aktif = true;
+        map[key].updated_at = now;
+      } else {
+        toAppend.push(buildBaseRecord(user.username, now, {
+          tipe_bus_id: e.tipe_bus_id,
+          jenis_bus_id: e.jenis_bus_id || '',
+          media_id: e.media_id,
+          tersedia: !!e.tersedia
+        }));
+      }
+    }
+
+    writeAllRows('MatriksMedia', existing.concat(toAppend));
+    invalidateEntityCache('MatriksMedia');
+    writeAudit(user.username, 'MatriksMedia', 'BATCH', 'UPDATE_BATCH', '', entries.length + ' baris', 'Perbarui matriks media');
+    return { ok: true, data: readSheet('MatriksMedia'), error: null };
+  });
+}
+
+function handleImportMaster(user, payload) {
+  var entity = String(payload.entity || '');
+  var rows = payload.rows || [];
+  var replaceAll = !!payload.replaceAll;
+  if (['Armada', 'JenisBus', 'Rute', 'Renop'].indexOf(entity) === -1) {
+    return { ok: false, data: null, error: 'Impor hanya didukung untuk Armada, JenisBus, Rute, dan Renop.' };
+  }
+
+  return withScriptLock(function () {
+    var now = nowIso();
+    if (entity === 'Renop' && replaceAll) {
+      var newRenop = rows.map(function (r) {
+        return buildBaseRecord(user.username, now, {
+          rute_id: String(r.rute_id || ''),
+          jenis_bus_id: String(r.jenis_bus_id || ''),
+          jumlah: Number(r.jumlah || 0)
+        });
+      });
+      writeAllRows('Renop', newRenop);
+      invalidateEntityCache('Renop');
+      writeAudit(user.username, 'Renop', 'IMPORT', 'REPLACE_ALL', '', newRenop.length + ' baris', 'Impor Excel Renop');
+      return { ok: true, data: { saved: newRenop.length, rows: readSheet('Renop') }, error: null };
+    }
+
+    var existing = readSheetRaw(entity);
+    var added = 0;
+    var updated = 0;
+    var allowedFields = SCHEMAS[entity].filter(function (f) { return BASE_FIELDS.indexOf(f) === -1; });
+
+    for (var i = 0; i < rows.length; i++) {
+      var src = rows[i];
+      var match = null;
+      if (entity === 'Armada') {
+        var norm = normalizeNomorBody(src.nomor_body);
+        if (!norm) continue;
+        src.nomor_body_norm = norm;
+        match = existing.find(function (x) { return x.nomor_body_norm === norm; });
+      } else if (entity === 'Rute') {
+        var kode = String(src.kode_rute || '').trim().toUpperCase();
+        if (!kode) continue;
+        src.kode_rute = kode;
+        match = existing.find(function (x) { return String(x.kode_rute || '').toUpperCase() === kode; });
+      } else if (entity === 'JenisBus') {
+        var lbl = String(src.label || '').trim();
+        if (!lbl) continue;
+        match = existing.find(function (x) { return String(x.label || '').toLowerCase() === lbl.toLowerCase(); });
+      }
+
+      if (match) {
+        for (var j = 0; j < allowedFields.length; j++) {
+          var f = allowedFields[j];
+          if (src.hasOwnProperty(f)) match[f] = src[f];
+        }
+        match.aktif = true;
+        match.updated_at = now;
+        updated++;
+      } else {
+        var clean = {};
+        for (var k = 0; k < allowedFields.length; k++) {
+          var fld = allowedFields[k];
+          clean[fld] = src.hasOwnProperty(fld) ? src[fld] : '';
+        }
+        existing.push(buildBaseRecord(user.username, now, clean));
+        added++;
+      }
+    }
+
+    writeAllRows(entity, existing);
+    invalidateEntityCache(entity);
+    writeAudit(user.username, entity, 'IMPORT', 'IMPORT_BATCH', '', 'Tambah: ' + added + ', Update: ' + updated, 'Impor Excel');
+    return { ok: true, data: { added: added, updated: updated, rows: readSheet(entity) }, error: null };
+  });
+}
+
+// =========================================================================
+// ADMIN: PENGGUNA, SETELAN, AUDIT LOG
+// =========================================================================
+
+function handleSaveUser(actor, payload) {
+  var item = payload.item || {};
+  var nama = String(item.nama || '').trim();
+  var username = String(item.username || '').trim().toLowerCase();
+  var peran = String(item.peran || 'PETUGAS').toUpperCase();
+  if (!nama || !username || ['ADMIN', 'KOORDINATOR', 'PETUGAS'].indexOf(peran) === -1) {
+    return { ok: false, data: null, error: 'Nama, username, dan peran yang valid wajib diisi.' };
+  }
+
+  return withScriptLock(function () {
+    var users = readSheetRaw('Pengguna');
+    var dup = users.some(function (u) { return u.id !== item.id && String(u.username || '').toLowerCase() === username; });
+    if (dup) return { ok: false, data: null, error: 'Username sudah digunakan.' };
+
+    if (item.id) {
+      var oldRow = getRowById('Pengguna', item.id);
+      if (!oldRow) return { ok: false, data: null, error: 'Pengguna tidak ditemukan.' };
+      updateRowById('Pengguna', item.id, {
+        nama: nama,
+        username: username,
+        peran: peran,
+        nik: String(item.nik || '').trim(),
+        bidang: String(item.bidang || '').trim(),
+        updated_at: nowIso()
+      });
+      invalidateEntityCache('Pengguna');
+      var updated = sanitizeUser(getRowById('Pengguna', item.id));
+      writeAudit(actor.username, 'Pengguna', item.id, 'UPDATE', JSON.stringify(sanitizeUser(oldRow)), JSON.stringify(updated), 'Update pengguna');
+      return { ok: true, data: updated, error: null };
+    } else {
+      var initialPin = generateRandomPin();
+      var salt = Utilities.getUuid();
+      var newRec = buildBaseRecord(actor.username, nowIso(), {
+        nama: nama,
+        username: username,
+        pin_hash: hashPin(initialPin, salt),
+        salt: salt,
+        peran: peran,
+        nik: String(item.nik || '').trim(),
+        bidang: String(item.bidang || '').trim(),
+        gagal_login: 0,
+        terkunci_sampai: '',
+        wajib_ganti_pin: true
+      });
+      appendRows('Pengguna', [newRec]);
+      invalidateEntityCache('Pengguna');
+      writeAudit(actor.username, 'Pengguna', newRec.id, 'CREATE', '', username + ' (' + peran + ')', 'Tambah pengguna');
+      return { ok: true, data: { user: sanitizeUser(newRec), pin_sementara: initialPin }, error: null };
+    }
+  });
+}
+
+function handleResetUserPin(actor, payload) {
+  var id = String(payload.id || '');
+  return withScriptLock(function () {
+    var target = getRowById('Pengguna', id);
+    if (!target) return { ok: false, data: null, error: 'Pengguna tidak ditemukan.' };
+    var newPin = generateRandomPin();
+    var salt = Utilities.getUuid();
+    updateRowById('Pengguna', id, {
+      salt: salt,
+      pin_hash: hashPin(newPin, salt),
+      gagal_login: 0,
+      terkunci_sampai: '',
+      wajib_ganti_pin: true,
+      updated_at: nowIso()
+    });
+    invalidateEntityCache('Pengguna');
+    writeAudit(actor.username, 'Pengguna', id, 'RESET_PIN', '', 'PIN direset & wajib ganti saat login', 'Reset PIN admin');
+    return { ok: true, data: { pin_sementara: newPin, user: sanitizeUser(getRowById('Pengguna', id)) }, error: null };
+  });
+}
+
+function handleUnlockUser(actor, payload) {
+  var id = String(payload.id || '');
+  return withScriptLock(function () {
+    updateRowById('Pengguna', id, { gagal_login: 0, terkunci_sampai: '', updated_at: nowIso() });
+    invalidateEntityCache('Pengguna');
+    writeAudit(actor.username, 'Pengguna', id, 'UNLOCK', '', 'Akun dibuka kuncinya', 'Unlock admin');
+    return { ok: true, data: sanitizeUser(getRowById('Pengguna', id)), error: null };
+  });
+}
+
+function handleSetUserActive(actor, payload) {
+  var id = String(payload.id || '');
+  var aktif = !!payload.aktif;
+  if (id === actor.id && !aktif) {
+    return { ok: false, data: null, error: 'Anda tidak dapat menonaktifkan akun sendiri.' };
+  }
+  return withScriptLock(function () {
+    updateRowById('Pengguna', id, { aktif: aktif, updated_at: nowIso() });
+    invalidateEntityCache('Pengguna');
+    writeAudit(actor.username, 'Pengguna', id, aktif ? 'RESTORE' : 'DEACTIVATE', '', String(aktif), 'Status akun');
+    return { ok: true, data: sanitizeUser(getRowById('Pengguna', id)), error: null };
+  });
+}
+
+function handleSaveSetelan(actor, payload) {
+  var updates = payload.updates || []; // [{kunci, nilai}]
+  return withScriptLock(function () {
+    var rows = readSheetRaw('Setelan');
+    var now = nowIso();
+    for (var i = 0; i < updates.length; i++) {
+      var u = updates[i];
+      var found = rows.find(function (r) { return r.kunci === u.kunci; });
+      if (found) {
+        found.nilai = String(u.nilai);
+        found.updated_at = now;
+      } else {
+        rows.push(buildBaseRecord(actor.username, now, { kunci: u.kunci, nilai: String(u.nilai) }));
+      }
+    }
+    writeAllRows('Setelan', rows);
+    invalidateEntityCache('Setelan');
+    writeAudit(actor.username, 'Setelan', 'SETELAN', 'UPDATE', '', updates.length + ' parameter', 'Perbarui setelan');
+    return { ok: true, data: readSheet('Setelan'), error: null };
+  });
+}
+
+function handleListAuditLog(payload) {
+  var rows = readSheetRaw('AuditLog').reverse();
+  var q = String(payload.q || '').trim().toLowerCase();
+  var entitas = String(payload.entitas || '').trim();
+  if (entitas) {
+    rows = rows.filter(function (r) { return r.entitas === entitas; });
+  }
+  if (q) {
+    rows = rows.filter(function (r) {
+      return (
+        String(r.pengguna || '').toLowerCase().indexOf(q) !== -1 ||
+        String(r.aksi || '').toLowerCase().indexOf(q) !== -1 ||
+        String(r.entitas || '').toLowerCase().indexOf(q) !== -1 ||
+        String(r.alasan || '').toLowerCase().indexOf(q) !== -1
+      );
+    });
+  }
+  var limit = Math.min(Number(payload.limit || 200), 500);
+  return { ok: true, data: rows.slice(0, limit), error: null };
+}
+
+// =========================================================================
+// DRIVE HELPER (FOLDER DATAR PER BULAN: /Foto/YYYY-MM & /BA/YYYY-MM)
+// =========================================================================
+
+function ensureDriveRootFolders() {
+  var fotoId = getSetelanValue('drive_foto_root_id');
+  var baId = getSetelanValue('drive_ba_root_id');
+  if (!fotoId) {
+    var fotoFolder = getOrCreateChildFolder(DriveApp.getRootFolder(), 'Foto');
+    fotoId = fotoFolder.getId();
+    setSetelanValue('drive_foto_root_id', fotoId);
+  }
+  if (!baId) {
+    var baFolder = getOrCreateChildFolder(DriveApp.getRootFolder(), 'BA');
+    baId = baFolder.getId();
+    setSetelanValue('drive_ba_root_id', baId);
+  }
+  return { fotoId: fotoId, baId: baId };
+}
+
+function getMonthlyFolder(kind, yearMonth) {
+  var roots = ensureDriveRootFolders();
+  var cacheKey = 'DRIVE_DIR_' + kind + '_' + yearMonth;
+  var cache = CacheService.getScriptCache();
+  var cachedId = cache.get(cacheKey);
+  if (cachedId) {
+    try {
+      return DriveApp.getFolderById(cachedId);
+    } catch (e) {
+      // jika terhapus, buat ulang
+    }
+  }
+  var parent = DriveApp.getFolderById(kind === 'BA' ? roots.baId : roots.fotoId);
+  var monthFolder = getOrCreateChildFolder(parent, yearMonth);
+  cache.put(cacheKey, monthFolder.getId(), CACHE_TTL_SECONDS);
+  return monthFolder;
+}
+
+function getOrCreateChildFolder(parent, name) {
+  var iter = parent.getFoldersByName(name);
+  if (iter.hasNext()) return iter.next();
+  return parent.createFolder(name);
+}
+
+// =========================================================================
+// LAYER DATA SHEETS + CACHE CHUNKING (MAKS 90 KB PER KEY)
+// =========================================================================
+
+function readSheet(name) {
+  var cached = getChunkedCache('TBL_' + name);
+  if (cached !== null) return cached;
+  var rows = readSheetRaw(name);
+  putChunkedCache('TBL_' + name, rows);
+  return rows;
+}
+
+function readSheetRaw(name) {
+  var ss = SpreadsheetApp.getActiveSpreadsheet();
+  var sheet = ss.getSheetByName(name);
+  if (!sheet || sheet.getLastRow() <= 1) return [];
+  var headers = SCHEMAS[name];
+  var values = sheet.getRange(2, 1, sheet.getLastRow() - 1, headers.length).getValues();
+  var out = [];
+  for (var i = 0; i < values.length; i++) {
+    var row = values[i];
+    if (!row[0] && row[0] !== 0) continue;
+    var obj = {};
+    for (var c = 0; c < headers.length; c++) {
+      var val = row[c];
+      if (val instanceof Date) val = val.toISOString();
+      obj[headers[c]] = val;
+    }
+    out.push(obj);
+  }
+  return out;
+}
+
+function appendRows(name, records) {
+  if (!records || records.length === 0) return;
+  var ss = SpreadsheetApp.getActiveSpreadsheet();
+  var sheet = ss.getSheetByName(name);
+  var headers = SCHEMAS[name];
+  var matrix = records.map(function (rec) {
+    return headers.map(function (h) {
+      return rec.hasOwnProperty(h) && rec[h] !== undefined && rec[h] !== null ? rec[h] : '';
+    });
+  });
+  var startRow = Math.max(sheet.getLastRow() + 1, 2);
+  sheet.getRange(startRow, 1, matrix.length, headers.length).setValues(matrix);
+}
+
+function writeAllRows(name, records) {
+  var ss = SpreadsheetApp.getActiveSpreadsheet();
+  var sheet = ss.getSheetByName(name);
+  var headers = SCHEMAS[name];
+  var lastRow = sheet.getLastRow();
+  if (lastRow > 1) {
+    sheet.getRange(2, 1, lastRow - 1, headers.length).clearContent();
+  }
+  if (records && records.length > 0) {
+    var matrix = records.map(function (rec) {
+      return headers.map(function (h) {
+        return rec.hasOwnProperty(h) && rec[h] !== undefined && rec[h] !== null ? rec[h] : '';
+      });
+    });
+    sheet.getRange(2, 1, matrix.length, headers.length).setValues(matrix);
+  }
+}
+
+function getRowById(name, id) {
+  var rows = readSheetRaw(name);
+  for (var i = 0; i < rows.length; i++) {
+    if (rows[i].id === id) return rows[i];
+  }
+  return null;
+}
+
+function updateRowById(name, id, patch) {
+  var ss = SpreadsheetApp.getActiveSpreadsheet();
+  var sheet = ss.getSheetByName(name);
+  if (!sheet || sheet.getLastRow() <= 1) return false;
+  var headers = SCHEMAS[name];
+  var range = sheet.getRange(2, 1, sheet.getLastRow() - 1, headers.length);
+  var values = range.getValues();
+  for (var i = 0; i < values.length; i++) {
+    if (values[i][0] === id) {
+      for (var c = 0; c < headers.length; c++) {
+        var h = headers[c];
+        if (patch.hasOwnProperty(h)) values[i][c] = patch[h];
+      }
+      sheet.getRange(i + 2, 1, 1, headers.length).setValues([values[i]]);
+      return true;
+    }
+  }
+  return false;
+}
+
+function deleteRowById(name, id) {
+  var ss = SpreadsheetApp.getActiveSpreadsheet();
+  var sheet = ss.getSheetByName(name);
+  if (!sheet || sheet.getLastRow() <= 1) return false;
+  var ids = sheet.getRange(2, 1, sheet.getLastRow() - 1, 1).getValues();
+  for (var i = 0; i < ids.length; i++) {
+    if (ids[i][0] === id) {
+      sheet.deleteRow(i + 2);
+      return true;
+    }
+  }
+  return false;
+}
+
+function putChunkedCache(key, data) {
+  var cache = CacheService.getScriptCache();
+  var json = JSON.stringify(data);
+  if (json.length <= CACHE_CHUNK_LIMIT) {
+    cache.put(key + '_META', '1', CACHE_TTL_SECONDS);
+    cache.put(key + '_0', json, CACHE_TTL_SECONDS);
+    return;
+  }
+  var count = Math.ceil(json.length / CACHE_CHUNK_LIMIT);
+  var map = {};
+  map[key + '_META'] = String(count);
+  for (var i = 0; i < count; i++) {
+    map[key + '_' + i] = json.substr(i * CACHE_CHUNK_LIMIT, CACHE_CHUNK_LIMIT);
+  }
+  cache.putAll(map, CACHE_TTL_SECONDS);
+}
+
+function getChunkedCache(key) {
+  var cache = CacheService.getScriptCache();
+  var meta = cache.get(key + '_META');
+  if (!meta) return null;
+  var count = Number(meta);
+  if (isNaN(count) || count < 1) return null;
+  if (count === 1) {
+    var single = cache.get(key + '_0');
+    return single ? JSON.parse(single) : null;
+  }
+  var keys = [];
+  for (var i = 0; i < count; i++) keys.push(key + '_' + i);
+  var parts = cache.getAll(keys);
+  var combined = '';
+  for (var j = 0; j < count; j++) {
+    if (!parts[key + '_' + j]) return null;
+    combined += parts[key + '_' + j];
+  }
+  return JSON.parse(combined);
+}
+
+function invalidateEntityCache(name) {
+  var cache = CacheService.getScriptCache();
+  var key = 'TBL_' + name;
+  var meta = Number(cache.get(key + '_META') || 0);
+  var toRemove = [key + '_META', key + '_0'];
+  for (var i = 1; i < meta; i++) toRemove.push(key + '_' + i);
+  cache.removeAll(toRemove);
+}
+
+function clearAllEntityCaches() {
+  var all = Object.keys(SCHEMAS);
+  for (var i = 0; i < all.length; i++) invalidateEntityCache(all[i]);
+}
+
+// =========================================================================
+// UTILITAS KEAMANAN & AUDIT
+// =========================================================================
+
+function withScriptLock(fn) {
+  var lock = LockService.getScriptLock();
+  lock.waitLock(20000);
+  try {
+    return fn();
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+function hashPin(pin, salt) {
+  var raw = Utilities.computeDigest(
+    Utilities.DigestAlgorithm.SHA_256,
+    salt + ':' + pin,
+    Utilities.Charset.UTF_8
+  );
+  return raw.map(function (b) {
+    var v = (b < 0 ? b + 256 : b).toString(16);
+    return v.length === 1 ? '0' + v : v;
+  }).join('');
+}
+
+function generateRandomPin() {
+  var num = Math.floor(100000 + Math.random() * 900000);
+  return String(num);
+}
+
+function sanitizeUser(u) {
+  if (!u) return null;
+  return {
+    id: u.id,
+    nama: u.nama,
+    username: u.username,
+    peran: u.peran,
+    nik: u.nik,
+    bidang: u.bidang,
+    gagal_login: Number(u.gagal_login || 0),
+    terkunci_sampai: u.terkunci_sampai || '',
+    wajib_ganti_pin: toBool(u.wajib_ganti_pin),
+    aktif: toBool(u.aktif),
+    created_at: u.created_at,
+    updated_at: u.updated_at
+  };
+}
+
+function requireRoles(user, roles) {
+  if (roles.indexOf(user.peran) === -1) {
+    throw new Error('Akses ditolak. Peran Anda (' + user.peran + ') tidak memiliki izin untuk aksi ini.');
+  }
+}
+
+function writeAudit(pengguna, entitas, recordId, aksi, nilaiLama, nilaiBaru, alasan) {
+  appendRows('AuditLog', [
+    buildBaseRecord(pengguna, nowIso(), {
+      waktu: nowIso(),
+      pengguna: pengguna,
+      entitas: entitas,
+      record_id: recordId,
+      aksi: aksi,
+      nilai_lama: String(nilaiLama || '').slice(0, 1500),
+      nilai_baru: String(nilaiBaru || '').slice(0, 1500),
+      alasan: String(alasan || '')
+    })
+  ]);
+}
+
+function buildBaseRecord(createdBy, now, extra) {
+  var rec = {
+    id: Utilities.getUuid(),
+    created_at: now,
+    updated_at: now,
+    created_by: createdBy,
+    aktif: true
+  };
+  var keys = Object.keys(extra || {});
+  for (var i = 0; i < keys.length; i++) rec[keys[i]] = extra[keys[i]];
+  return rec;
+}
+
+function getSetelanValue(kunci) {
+  var rows = readSheetRaw('Setelan');
+  for (var i = 0; i < rows.length; i++) {
+    if (rows[i].kunci === kunci) return String(rows[i].nilai || '');
+  }
+  return '';
+}
+
+function setSetelanValue(kunci, nilai) {
+  var rows = readSheetRaw('Setelan');
+  for (var i = 0; i < rows.length; i++) {
+    if (rows[i].kunci === kunci) {
+      updateRowById('Setelan', rows[i].id, { nilai: String(nilai), updated_at: nowIso() });
+      invalidateEntityCache('Setelan');
+      return;
+    }
+  }
+  appendRows('Setelan', [buildBaseRecord('SYSTEM', nowIso(), { kunci: kunci, nilai: String(nilai) })]);
+  invalidateEntityCache('Setelan');
+}
+
+function normalizeNomorBody(str) {
+  return String(str || '').toUpperCase().replace(/[\s.\-]/g, '');
+}
+
+function nowIso() {
+  return new Date().toISOString();
+}
+
+function toBool(v) {
+  return v === true || String(v).toUpperCase() === 'TRUE' || v === 1;
+}
+
+// =========================================================================
+// TAHAP 4: IMPOR DISPATCH/REALISASI, HITUNG TAYANG, KEPUTUSAN
+// =========================================================================
+
+function gsParseMinutesDiff(start, end) {
+  var m1 = String(start || '').match(/^(\d{1,2}):(\d{2})/);
+  var m2 = String(end || '').match(/^(\d{1,2}):(\d{2})/);
+  if (!m1 || !m2) return 0;
+  var t1 = Number(m1[1]) * 60 + Number(m1[2]);
+  var t2 = Number(m2[1]) * 60 + Number(m2[2]);
+  return t2 >= t1 ? t2 - t1 : t2 + 1440 - t1;
+}
+
+function gsIsWorkday(isoDate) {
+  var d = new Date(String(isoDate).slice(0, 10) + 'T12:00:00Z');
+  var day = d.getUTCDay();
+  return day >= 1 && day <= 5;
+}
+
+function gsEnumerateDates(start, end) {
+  var res = [];
+  if (!start || !end || start > end) return res;
+  var cur = new Date(String(start).slice(0, 10) + 'T00:00:00Z');
+  var lim = new Date(String(end).slice(0, 10) + 'T00:00:00Z');
+  var guard = 0;
+  while (cur.getTime() <= lim.getTime() && guard < 180) {
+    res.push(cur.toISOString().slice(0, 10));
+    cur.setUTCDate(cur.getUTCDate() + 1);
+    guard++;
+  }
+  return res;
+}
+
+function gsGetAlasanNama(alasanId) {
+  var rows = readSheet('AlasanPerubahan');
+  for (var i = 0; i < rows.length; i++) {
+    if (rows[i].id === alasanId) return String(rows[i].nama || alasanId);
+  }
+  return alasanId;
+}
+
+function handleImportDispatchChunk(user, payload) {
+  var lock = LockService.getScriptLock();
+  lock.waitLock(25000);
+  try {
+    var rows = payload.rows || [];
+    var namaFile = String(payload.nama_file || 'dispatch.xlsx').trim();
+    var unggahanId = String(payload.unggahan_id || '').trim();
+    var totalAsli = Number(payload.baris_asli || rows.length);
+    var now = nowIso();
+
+    var allUnggahan = readSheet('UnggahanTayang');
+    var unggahan = null;
+    for (var i = 0; i < allUnggahan.length; i++) {
+      if (allUnggahan[i].id === unggahanId) { unggahan = allUnggahan[i]; break; }
+    }
+    if (!unggahan) {
+      unggahan = buildBaseRecord(user.username, now, {
+        jenis: 'DISPATCH',
+        nama_file: namaFile,
+        tanggal_min: '',
+        tanggal_maks: '',
+        baris_asli: totalAsli,
+        baris_disimpan: 0
+      });
+      appendRows('UnggahanTayang', [unggahan]);
+    }
+
+    var existingRows = readSheet('DataDispatch');
+    var keyMap = {};
+    for (var e = 0; e < existingRows.length; e++) {
+      if (toBool(existingRows[e].aktif)) keyMap[existingRows[e].kunci_unik] = true;
+    }
+
+    var toInsert = [];
+    var dupCount = 0;
+    var tMin = String(unggahan.tanggal_min || '');
+    var tMax = String(unggahan.tanggal_maks || '');
+    for (var r = 0; r < rows.length; r++) {
+      var src = rows[r];
+      var tgl = String(src.tanggal || '').slice(0, 10);
+      var bodyNorm = normalizeNomorBody(src.nomor_body_norm || src.nomor_body || '');
+      var kodeDo = String(src.kode_do || '').trim();
+      var kodeTrip = String(src.kode_trip || '').trim();
+      var kodeRute = String(src.kode_rute || '').trim().toUpperCase().replace(/\s+/g, '');
+      if (!tgl || !bodyNorm) continue;
+      var kUnik = String(src.kunci_unik || (tgl + '|' + bodyNorm + '|' + kodeDo + '|' + kodeTrip + '|' + kodeRute));
+      if (keyMap[kUnik]) { dupCount++; continue; }
+      keyMap[kUnik] = true;
+      toInsert.push(buildBaseRecord(user.username, now, {
+        kunci_unik: kUnik,
+        kode_do: kodeDo,
+        kode_trip: kodeTrip,
+        tanggal: tgl,
+        nomor_body_norm: bodyNorm,
+        kode_rute: kodeRute,
+        jadwal_mulai: String(src.jadwal_mulai || '').trim(),
+        jadwal_selesai: String(src.jadwal_selesai || '').trim(),
+        unggahan_id: unggahan.id
+      }));
+      if (!tMin || tgl < tMin) tMin = tgl;
+      if (!tMax || tgl > tMax) tMax = tgl;
+    }
+    if (toInsert.length > 0) appendRows('DataDispatch', toInsert);
+
+    unggahan.tanggal_min = tMin;
+    unggahan.tanggal_maks = tMax;
+    unggahan.baris_disimpan = Number(unggahan.baris_disimpan || 0) + toInsert.length;
+    unggahan.baris_asli = Math.max(Number(unggahan.baris_asli || 0), totalAsli);
+    unggahan.updated_at = now;
+    updateRowById('UnggahanTayang', unggahan.id, unggahan);
+    invalidateEntityCache('UnggahanTayang');
+    invalidateEntityCache('DataDispatch');
+
+    if (payload.is_last_chunk) {
+      writeAudit(user.username, 'UnggahanTayang', unggahan.id, 'IMPORT_DISPATCH', '', namaFile + ' (' + unggahan.baris_disimpan + ' disimpan)', 'Impor data Dispatch');
+    }
+    return { ok: true, data: { unggahan: unggahan, saved: toInsert.length, duplicates: dupCount, added: toInsert }, error: null };
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+function handleImportRealisasiChunk(user, payload) {
+  var lock = LockService.getScriptLock();
+  lock.waitLock(25000);
+  try {
+    var rows = payload.rows || [];
+    var namaFile = String(payload.nama_file || 'realisasi.xlsx').trim();
+    var unggahanId = String(payload.unggahan_id || '').trim();
+    var totalAsli = Number(payload.baris_asli || rows.length);
+    var now = nowIso();
+
+    var allUnggahan = readSheet('UnggahanTayang');
+    var unggahan = null;
+    for (var i = 0; i < allUnggahan.length; i++) {
+      if (allUnggahan[i].id === unggahanId) { unggahan = allUnggahan[i]; break; }
+    }
+    if (!unggahan) {
+      unggahan = buildBaseRecord(user.username, now, {
+        jenis: 'REALISASI',
+        nama_file: namaFile,
+        tanggal_min: '',
+        tanggal_maks: '',
+        baris_asli: totalAsli,
+        baris_disimpan: 0
+      });
+      appendRows('UnggahanTayang', [unggahan]);
+    }
+
+    var existingRows = readSheet('DataRealisasi');
+    var keyMap = {};
+    for (var e = 0; e < existingRows.length; e++) {
+      if (toBool(existingRows[e].aktif)) {
+        keyMap[
+          String(existingRows[e].tanggal).slice(0, 10) + '|' +
+          normalizeNomorBody(existingRows[e].nomor_body_norm) + '|' +
+          String(existingRows[e].kode_rute || '').trim().toUpperCase().replace(/\s+/g, '')
+        ] = true;
+      }
+    }
+
+    var toInsert = [];
+    var dupCount = 0;
+    var tMin = String(unggahan.tanggal_min || '');
+    var tMax = String(unggahan.tanggal_maks || '');
+    for (var r = 0; r < rows.length; r++) {
+      var src = rows[r];
+      var tgl = String(src.tanggal || '').slice(0, 10);
+      var bodyNorm = normalizeNomorBody(src.nomor_body_norm || src.nomor_body || '');
+      var kodeRute = String(src.kode_rute || '').trim().toUpperCase().replace(/\s+/g, '');
+      if (!tgl || !bodyNorm) continue;
+      var k = tgl + '|' + bodyNorm + '|' + kodeRute;
+      if (keyMap[k]) { dupCount++; continue; }
+      keyMap[k] = true;
+      toInsert.push(buildBaseRecord(user.username, now, {
+        tanggal: tgl,
+        nomor_body_norm: bodyNorm,
+        kode_rute: kodeRute,
+        kode_kontrak_renops: String(src.kode_kontrak_renops || '').trim(),
+        layanan: String(src.layanan || '').trim(),
+        unggahan_id: unggahan.id
+      }));
+      if (!tMin || tgl < tMin) tMin = tgl;
+      if (!tMax || tgl > tMax) tMax = tgl;
+    }
+    if (toInsert.length > 0) appendRows('DataRealisasi', toInsert);
+
+    unggahan.tanggal_min = tMin;
+    unggahan.tanggal_maks = tMax;
+    unggahan.baris_disimpan = Number(unggahan.baris_disimpan || 0) + toInsert.length;
+    unggahan.baris_asli = Math.max(Number(unggahan.baris_asli || 0), totalAsli);
+    unggahan.updated_at = now;
+    updateRowById('UnggahanTayang', unggahan.id, unggahan);
+    invalidateEntityCache('UnggahanTayang');
+    invalidateEntityCache('DataRealisasi');
+
+    if (payload.is_last_chunk) {
+      writeAudit(user.username, 'UnggahanTayang', unggahan.id, 'IMPORT_REALISASI', '', namaFile + ' (' + unggahan.baris_disimpan + ' disimpan)', 'Impor data Realisasi');
+    }
+    return { ok: true, data: { unggahan: unggahan, saved: toInsert.length, duplicates: dupCount, added: toInsert }, error: null };
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+function handleRecalculateTayang(user, payload) {
+  var lock = LockService.getScriptLock();
+  lock.waitLock(25000);
+  try {
+    var now = nowIso();
+    var today = now.slice(0, 10);
+    var disp = readSheet('DataDispatch').filter(function (d) { return toBool(d.aktif); });
+    var real = readSheet('DataRealisasi').filter(function (r) { return toBool(r.aktif); });
+    var allDates = [];
+    for (var i = 0; i < disp.length; i++) allDates.push(String(disp[i].tanggal).slice(0, 10));
+    for (var j = 0; j < real.length; j++) allDates.push(String(real[j].tanggal).slice(0, 10));
+    allDates.sort();
+    var minDataDate = String(payload.tanggal_min || allDates[0] || '');
+    var maxDataDate = String(payload.tanggal_maks || allDates[allDates.length - 1] || today);
+
+    var armada = readSheet('Armada');
+    var rute = readSheet('Rute');
+    var bos = readSheet('BarisOrder');
+    var units = readSheet('UnitMedia').filter(function (u) { return toBool(u.aktif); });
+    var existingTayang = readSheet('TayangHarian').filter(function (t) { return toBool(t.aktif); });
+
+    var armadaMap = {};
+    for (var ai = 0; ai < armada.length; ai++) armadaMap[armada[ai].id] = armada[ai];
+    var ruteMap = {};
+    for (var ri = 0; ri < rute.length; ri++) ruteMap[rute[ri].id] = rute[ri];
+    var boMap = {};
+    for (var bi = 0; bi < bos.length; bi++) boMap[bos[bi].id] = bos[bi];
+
+    function normRute(v) {
+      return String(v || '').trim().toUpperCase().replace(/\s+/g, '');
+    }
+
+    // Indeks utama 3 kunci: tanggal | nomor_body_norm | kode_rute
+    var dispByExactKey = {};
+    // Indeks sekunder (tanggal | nomor_body_norm) khusus untuk mendeteksi RUTE_BERBEDA
+    var dispByBodyDate = {};
+    for (var di = 0; di < disp.length; di++) {
+      var dDt = String(disp[di].tanggal || '').slice(0, 10);
+      var dBn = normalizeNomorBody(disp[di].nomor_body_norm);
+      var dRt = normRute(disp[di].kode_rute);
+      var dek = dDt + '|' + dBn + '|' + dRt;
+      var dbk = dDt + '|' + dBn;
+      if (!dispByExactKey[dek]) dispByExactKey[dek] = [];
+      dispByExactKey[dek].push(disp[di]);
+      if (!dispByBodyDate[dbk]) dispByBodyDate[dbk] = [];
+      dispByBodyDate[dbk].push(disp[di]);
+    }
+    var realByExactKey = {};
+    var realByBodyDate = {};
+    for (var rj = 0; rj < real.length; rj++) {
+      var rDt = String(real[rj].tanggal || '').slice(0, 10);
+      var rBn = normalizeNomorBody(real[rj].nomor_body_norm);
+      var rRt = normRute(real[rj].kode_rute);
+      var rek = rDt + '|' + rBn + '|' + rRt;
+      var rbk = rDt + '|' + rBn;
+      if (!realByExactKey[rek]) realByExactKey[rek] = [];
+      realByExactKey[rek].push(real[rj]);
+      if (!realByBodyDate[rbk]) realByBodyDate[rbk] = [];
+      realByBodyDate[rbk].push(real[rj]);
+    }
+    var existingMap = {};
+    for (var ti = 0; ti < existingTayang.length; ti++) {
+      existingMap[existingTayang[ti].unit_media_id + '|' + existingTayang[ti].tanggal] = existingTayang[ti];
+    }
+
+    var toInsert = [];
+    var updatedCount = 0;
+    for (var ui = 0; ui < units.length; ui++) {
+      var um = units[ui];
+      if (!um.tanggal_mulai_tayang) continue;
+      if (['AKTIF', 'MENUNGGU_KEPUTUSAN', 'MENUNGGU_PELEPASAN', 'DIJADWALKAN_LEPAS'].indexOf(um.status) === -1) continue;
+      var bo = boMap[um.baris_order_id];
+      var bus = armadaMap[um.armada_id];
+      var rt = bo ? ruteMap[bo.rute_id] : null;
+      if (!bo || !bus || !rt) continue;
+
+      var busNorm = normalizeNomorBody(bus.nomor_body_norm || bus.nomor_body);
+      var expRute = normRute(rt.kode_rute);
+      var startD = minDataDate && um.tanggal_mulai_tayang > minDataDate ? um.tanggal_mulai_tayang : (minDataDate || um.tanggal_mulai_tayang);
+      var endD = um.tanggal_akhir_hitung && um.tanggal_akhir_hitung < maxDataDate ? um.tanggal_akhir_hitung : maxDataDate;
+      var dates = gsEnumerateDates(startD, endD);
+
+      for (var dIdx = 0; dIdx < dates.length; dIdx++) {
+        var dt = dates[dIdx];
+        if (dt < um.tanggal_mulai_tayang) continue;
+        if (um.tanggal_akhir_hitung && dt > um.tanggal_akhir_hitung) continue;
+        if (bo.pola_hari === 'HARI_KERJA' && !gsIsWorkday(dt)) continue;
+
+        var exactKey = dt + '|' + busNorm + '|' + expRute;
+        var bodyDateKey = dt + '|' + busNorm;
+        var dMatched = dispByExactKey[exactKey] || [];
+        var rMatched = realByExactKey[exactKey] || [];
+        var dAny = dispByBodyDate[bodyDateKey] || [];
+        var rAny = realByBodyDate[bodyDateKey] || [];
+
+        var otherSet = {};
+        var otherArr = [];
+        for (var x = 0; x < dAny.length; x++) {
+          var c1 = normRute(dAny[x].kode_rute);
+          if (c1 && c1 !== expRute && !otherSet[c1]) { otherSet[c1] = true; otherArr.push(c1); }
+        }
+        for (var y = 0; y < rAny.length; y++) {
+          var c2 = normRute(rAny[y].kode_rute);
+          if (c2 && c2 !== expRute && !otherSet[c2]) { otherSet[c2] = true; otherArr.push(c2); }
+        }
+
+        var sumber = 'KOSONG';
+        var anomali = 'TIDAK_MUNCUL';
+        var tripCount = 0;
+        var durasi = 0;
+        var ruteLain = otherArr.join(', ');
+
+        if (dMatched.length > 0 || rMatched.length > 0) {
+          // Match tepat 3 kunci: tanggal + nomor_body_norm + kode_rute
+          sumber = (dMatched.length > 0 && rMatched.length > 0) ? 'KEDUANYA' : (dMatched.length > 0 ? 'DISPATCH' : 'REALISASI');
+          tripCount = dMatched.length > 0 ? dMatched.length : rMatched.length;
+          for (var dm = 0; dm < dMatched.length; dm++) durasi += gsParseMinutesDiff(dMatched[dm].jadwal_mulai, dMatched[dm].jadwal_selesai);
+          anomali = dMatched.length > 0 ? 'NORMAL' : 'HANYA_REALISASI';
+        } else if (dAny.length > 0 || rAny.length > 0) {
+          // Bus beroperasi pada tanggal tersebut tetapi tidak ada pada kode rute order
+          sumber = (dAny.length > 0 && rAny.length > 0) ? 'KEDUANYA' : (dAny.length > 0 ? 'DISPATCH' : 'REALISASI');
+          tripCount = dAny.length > 0 ? dAny.length : rAny.length;
+          for (var da = 0; da < dAny.length; da++) durasi += gsParseMinutesDiff(dAny[da].jadwal_mulai, dAny[da].jadwal_selesai);
+          anomali = 'RUTE_BERBEDA';
+        }
+
+        var ex = existingMap[um.id + '|' + dt];
+        if (ex) {
+          if (ex.status === 'DRAFT') {
+            ex.sumber = sumber;
+            ex.jumlah_trip = tripCount;
+            ex.durasi_menit = durasi;
+            ex.rute_lain = ruteLain;
+            ex.anomali = anomali;
+            ex.updated_at = now;
+            updateRowById('TayangHarian', ex.id, ex);
+            updatedCount++;
+          }
+        } else {
+          var newRec = buildBaseRecord(user.username, now, {
+            unit_media_id: um.id,
+            tanggal: dt,
+            sumber: sumber,
+            jumlah_trip: tripCount,
+            durasi_menit: durasi,
+            rute_lain: ruteLain,
+            anomali: anomali,
+            status: 'DRAFT',
+            alasan_id: '',
+            catatan: '',
+            diverifikasi_oleh: '',
+            tanggal_verifikasi: ''
+          });
+          toInsert.push(newRec);
+          existingMap[um.id + '|' + dt] = newRec;
+        }
+      }
+    }
+    if (toInsert.length > 0) appendRows('TayangHarian', toInsert);
+    invalidateEntityCache('TayangHarian');
+    writeAudit(user.username, 'TayangHarian', 'BATCH', 'RECALCULATE', '', 'Baru: ' + toInsert.length + ', Update: ' + updatedCount, 'Hitung ulang tayang otomatis');
+    return {
+      ok: true,
+      data: {
+        created: toInsert.length,
+        updated: updatedCount,
+        tayangHarian: readSheet('TayangHarian').filter(function (t) { return toBool(t.aktif); }),
+        unitMedia: readSheet('UnitMedia').filter(function (u) { return toBool(u.aktif); })
+      },
+      error: null
+    };
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+function handleSaveTayangHasilBatch(user, payload) {
+  var lock = LockService.getScriptLock();
+  lock.waitLock(25000);
+  try {
+    var results = payload.results || [];
+    var logs = payload.logs || [];
+    var now = nowIso();
+    var today = now.slice(0, 10);
+
+    var logInserts = [];
+    for (var li = 0; li < logs.length; li++) {
+      var lg = logs[li];
+      var jenis = String(lg.jenis || 'DISPATCH').toUpperCase() === 'REALISASI' ? 'REALISASI' : 'DISPATCH';
+      logInserts.push(buildBaseRecord(user.username, now, {
+        jenis: jenis,
+        nama_file: String(lg.nama_file || jenis.toLowerCase() + '.xlsx').trim(),
+        tanggal_min: String(lg.tanggal_min || '').slice(0, 10),
+        tanggal_maks: String(lg.tanggal_maks || '').slice(0, 10),
+        baris_asli: Number(lg.baris_asli || 0),
+        baris_disimpan: Number(lg.baris_disimpan || results.length)
+      }));
+    }
+    if (logInserts.length > 0) appendRows('UnggahanTayang', logInserts);
+
+    var existingRows = readSheet('TayangHarian').filter(function (t) { return toBool(t.aktif); });
+    var existingMap = {};
+    for (var ei = 0; ei < existingRows.length; ei++) {
+      var er = existingRows[ei];
+      existingMap[er.unit_media_id + '|' + String(er.tanggal).slice(0, 10)] = er;
+    }
+
+    var toInsert = [];
+    var updatedCount = 0;
+    var skippedLocked = 0;
+    var touchedUnitIds = {};
+
+    for (var ri = 0; ri < results.length; ri++) {
+      var src = results[ri];
+      var umId = String(src.unit_media_id || '');
+      var dt = String(src.tanggal || '').slice(0, 10);
+      if (!umId || !dt) continue;
+      touchedUnitIds[umId] = true;
+
+      var key = umId + '|' + dt;
+      var ex = existingMap[key];
+      if (ex) {
+        if (ex.status === 'TERVERIFIKASI' || ex.status === 'DITAHAN') {
+          skippedLocked++;
+          continue;
+        }
+        ex.sumber = String(src.sumber || 'KOSONG').toUpperCase();
+        ex.jumlah_trip = Number(src.jumlah_trip || 0);
+        ex.durasi_menit = Number(src.durasi_menit || 0);
+        ex.rute_lain = String(src.rute_lain || '').trim();
+        ex.anomali = String(src.anomali || 'TIDAK_MUNCUL').toUpperCase();
+        ex.updated_at = now;
+        updateRowById('TayangHarian', ex.id, ex);
+        updatedCount++;
+      } else {
+        var newRec = buildBaseRecord(user.username, now, {
+          unit_media_id: umId,
+          tanggal: dt,
+          sumber: String(src.sumber || 'KOSONG').toUpperCase(),
+          jumlah_trip: Number(src.jumlah_trip || 0),
+          durasi_menit: Number(src.durasi_menit || 0),
+          rute_lain: String(src.rute_lain || '').trim(),
+          anomali: String(src.anomali || 'TIDAK_MUNCUL').toUpperCase(),
+          status: 'DRAFT',
+          alasan_id: '',
+          catatan: '',
+          diverifikasi_oleh: '',
+          tanggal_verifikasi: ''
+        });
+        toInsert.push(newRec);
+        existingMap[key] = newRec;
+      }
+    }
+    if (toInsert.length > 0) appendRows('TayangHarian', toInsert);
+
+    // Evaluasi status unit -> MENUNGGU_KEPUTUSAN bila target terpenuhi atau lewat tanggal akhir
+    var allTayang = readSheet('TayangHarian').filter(function (t) { return toBool(t.aktif); });
+    var verifiedByUnit = {};
+    for (var vi = 0; vi < allTayang.length; vi++) {
+      if (allTayang[vi].status === 'TERVERIFIKASI') {
+        var uKey = allTayang[vi].unit_media_id;
+        verifiedByUnit[uKey] = (verifiedByUnit[uKey] || 0) + 1;
+      }
+    }
+    var bos = readSheet('BarisOrder');
+    var boMap = {};
+    for (var bi = 0; bi < bos.length; bi++) boMap[bos[bi].id] = bos[bi];
+    var units = readSheet('UnitMedia').filter(function (u) { return toBool(u.aktif); });
+    var unitChanged = false;
+    for (var ui = 0; ui < units.length; ui++) {
+      var um = units[ui];
+      if (!touchedUnitIds[um.id] || um.status !== 'AKTIF') continue;
+      var bo = boMap[um.baris_order_id];
+      if (!bo) continue;
+      var target = Number(um.target_tayang || bo.target_tayang || 0);
+      var vCount = verifiedByUnit[um.id] || 0;
+      if ((target > 0 && vCount >= target) || (bo.tanggal_akhir && today > String(bo.tanggal_akhir).slice(0, 10))) {
+        updateRowById('UnitMedia', um.id, { status: 'MENUNGGU_KEPUTUSAN', updated_at: now });
+        unitChanged = true;
+      }
+    }
+
+    invalidateEntityCache('UnggahanTayang');
+    invalidateEntityCache('TayangHarian');
+    if (unitChanged) invalidateEntityCache('UnitMedia');
+    writeAudit(user.username, 'TayangHarian', 'BATCH', 'SAVE_HASIL_RINGKAS', '', 'Baru: ' + toInsert.length + ', Update: ' + updatedCount + ', Terkunci: ' + skippedLocked, 'Simpan hasil verifikasi tanpa data mentah');
+
+    return {
+      ok: true,
+      data: {
+        created: toInsert.length,
+        updated: updatedCount,
+        skippedLocked: skippedLocked,
+        unggahanTayang: readSheet('UnggahanTayang').filter(function (u) { return toBool(u.aktif); }),
+        tayangHarian: allTayang,
+        unitMedia: readSheet('UnitMedia').filter(function (u) { return toBool(u.aktif); })
+      },
+      error: null
+    };
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+function handleVerifyTayangBatch(user, payload) {
+  var lock = LockService.getScriptLock();
+  lock.waitLock(20000);
+  try {
+    var mode = String(payload.mode || 'IDS');
+    var ids = payload.ids || [];
+    var idMap = {};
+    for (var i = 0; i < ids.length; i++) idMap[ids[i]] = true;
+    var now = nowIso();
+    var rows = readSheet('TayangHarian').filter(function (t) { return toBool(t.aktif); });
+    var updated = [];
+    for (var r = 0; r < rows.length; r++) {
+      var row = rows[r];
+      var match = mode === 'ALL_NORMAL'
+        ? (row.status === 'DRAFT' && row.anomali === 'NORMAL')
+        : (!!idMap[row.id] && row.status !== 'TERVERIFIKASI');
+      if (match) {
+        row.status = 'TERVERIFIKASI';
+        row.diverifikasi_oleh = user.nama;
+        row.tanggal_verifikasi = now;
+        row.updated_at = now;
+        updateRowById('TayangHarian', row.id, row);
+        updated.push(row);
+      }
+    }
+    invalidateEntityCache('TayangHarian');
+    writeAudit(user.username, 'TayangHarian', 'BATCH', 'VERIFY', '', updated.length + ' baris diverifikasi', mode === 'ALL_NORMAL' ? 'Setujui semua normal' : 'Verifikasi tayang');
+    return { ok: true, data: { updated: updated, unitMedia: [] }, error: null };
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+function handleHoldTayang(user, payload) {
+  var lock = LockService.getScriptLock();
+  lock.waitLock(15000);
+  try {
+    var id = String(payload.id || '');
+    var alasanId = String(payload.alasan_id || '');
+    var catatan = String(payload.catatan || '').trim();
+    if (!alasanId) throw new Error('Alasan penahanan tayang (TAHAN_TAYANG) wajib dipilih.');
+    var rows = readSheet('TayangHarian');
+    var row = null;
+    for (var i = 0; i < rows.length; i++) { if (rows[i].id === id) { row = rows[i]; break; } }
+    if (!row) throw new Error('Data tayang harian tidak ditemukan.');
+    var oldStatus = row.status;
+    var now = nowIso();
+    row.status = 'DITAHAN';
+    row.alasan_id = alasanId;
+    row.catatan = catatan;
+    row.diverifikasi_oleh = user.nama;
+    row.tanggal_verifikasi = now;
+    row.updated_at = now;
+    updateRowById('TayangHarian', row.id, row);
+    invalidateEntityCache('TayangHarian');
+    writeAudit(user.username, 'TayangHarian', row.id, 'TAHAN_TAYANG', oldStatus, 'DITAHAN', gsGetAlasanNama(alasanId) + (catatan ? ' · ' + catatan : ''));
+    return { ok: true, data: row, error: null };
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+function handleUnholdTayang(user, payload) {
+  var lock = LockService.getScriptLock();
+  lock.waitLock(15000);
+  try {
+    var id = String(payload.id || '');
+    var rows = readSheet('TayangHarian');
+    var row = null;
+    for (var i = 0; i < rows.length; i++) { if (rows[i].id === id) { row = rows[i]; break; } }
+    if (!row) throw new Error('Data tayang harian tidak ditemukan.');
+    var oldStatus = row.status;
+    row.status = 'DRAFT';
+    row.updated_at = nowIso();
+    updateRowById('TayangHarian', row.id, row);
+    invalidateEntityCache('TayangHarian');
+    writeAudit(user.username, 'TayangHarian', row.id, 'LEPAS_TAHAN', oldStatus, 'DRAFT', 'Dikembalikan ke antrean verifikasi');
+    return { ok: true, data: row, error: null };
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+function handleExtendUnitMedia(user, payload) {
+  var lock = LockService.getScriptLock();
+  lock.waitLock(15000);
+  try {
+    var umId = String(payload.unit_media_id || '');
+    var tambahan = Math.max(1, Number(payload.tambahan || 0));
+    var alasanId = String(payload.alasan_id || '');
+    var catatan = String(payload.catatan || '').trim();
+    if (!alasanId) throw new Error('Alasan perpanjangan (PERPANJANG) wajib dipilih.');
+    var units = readSheet('UnitMedia');
+    var um = null;
+    for (var i = 0; i < units.length; i++) { if (units[i].id === umId) { um = units[i]; break; } }
+    if (!um) throw new Error('UnitMedia tidak ditemukan.');
+    var now = nowIso();
+    var targetLama = Number(um.target_tayang || 0);
+    var targetBaru = targetLama + tambahan;
+    um.target_tayang = targetBaru;
+    if (um.status === 'MENUNGGU_KEPUTUSAN') um.status = 'AKTIF';
+    um.updated_at = now;
+    updateRowById('UnitMedia', um.id, um);
+    var rec = buildBaseRecord(user.username, now, {
+      unit_media_id: um.id,
+      tambahan: tambahan,
+      target_lama: targetLama,
+      target_baru: targetBaru,
+      alasan_id: alasanId,
+      catatan: catatan
+    });
+    appendRows('Perpanjangan', [rec]);
+    invalidateEntityCache('UnitMedia');
+    invalidateEntityCache('Perpanjangan');
+    writeAudit(user.username, 'UnitMedia', um.id, 'PERPANJANG', 'Target ' + targetLama, 'Target ' + targetBaru, gsGetAlasanNama(alasanId) + (catatan ? ' · ' + catatan : ''));
+    return { ok: true, data: { unitMedia: um, perpanjangan: rec }, error: null };
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+function handleStopUnitMedia(user, payload) {
+  var lock = LockService.getScriptLock();
+  lock.waitLock(15000);
+  try {
+    var umId = String(payload.unit_media_id || '');
+    var tgl = String(payload.tanggal_keputusan || nowIso().slice(0, 10));
+    var alasanId = String(payload.alasan_id || '');
+    var catatan = String(payload.catatan || '').trim();
+    if (!alasanId) throw new Error('Alasan penghentian (STOP) wajib dipilih.');
+    var units = readSheet('UnitMedia');
+    var um = null;
+    for (var i = 0; i < units.length; i++) { if (units[i].id === umId) { um = units[i]; break; } }
+    if (!um) throw new Error('UnitMedia tidak ditemukan.');
+    var now = nowIso();
+    var oldStatus = um.status;
+    um.status = 'DIJADWALKAN_LEPAS';
+    um.tanggal_akhir_hitung = tgl;
+    um.updated_at = now;
+    updateRowById('UnitMedia', um.id, um);
+    var rec = buildBaseRecord(user.username, now, {
+      unit_media_id: um.id,
+      tanggal_keputusan: tgl,
+      alasan_id: alasanId,
+      catatan: catatan
+    });
+    appendRows('KeputusanStop', [rec]);
+    invalidateEntityCache('UnitMedia');
+    invalidateEntityCache('KeputusanStop');
+    writeAudit(user.username, 'UnitMedia', um.id, 'STOP', oldStatus, 'DIJADWALKAN_LEPAS', gsGetAlasanNama(alasanId) + (catatan ? ' · ' + catatan : ''));
+    return { ok: true, data: { unitMedia: um, keputusanStop: rec }, error: null };
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+function handleReplaceActiveUnitMedia(user, payload) {
+  var lock = LockService.getScriptLock();
+  lock.waitLock(20000);
+  try {
+    var umId = String(payload.unit_media_id || '');
+    var newArmadaId = String(payload.armada_id_baru || '');
+    var tgl = String(payload.tanggal_penggantian || nowIso().slice(0, 10));
+    var alasanId = String(payload.alasan_id || '');
+    var catatan = String(payload.catatan || '').trim();
+    var buatTugas = !!payload.buat_tugas;
+    var depoPoolId = String(payload.depo_pool_id || '');
+    if (!alasanId) throw new Error('Alasan penggantian bus aktif (GANTI_BUS) wajib dipilih.');
+
+    var units = readSheet('UnitMedia');
+    var umLama = null;
+    for (var i = 0; i < units.length; i++) { if (units[i].id === umId) { umLama = units[i]; break; } }
+    if (!umLama) throw new Error('UnitMedia lama tidak ditemukan.');
+    if (!newArmadaId || newArmadaId === umLama.armada_id) throw new Error('Pilih nomor body pengganti yang berbeda.');
+
+    var tayangRows = readSheet('TayangHarian').filter(function (t) {
+      return toBool(t.aktif) && t.unit_media_id === umLama.id && t.status === 'TERVERIFIKASI';
+    });
+    var targetAwal = Number(umLama.target_tayang || 0);
+    var sisa = targetAwal > 0 ? Math.max(1, targetAwal - tayangRows.length) : 0;
+    var now = nowIso();
+
+    umLama.status = 'DIGANTI';
+    umLama.tanggal_akhir_hitung = tgl;
+    umLama.updated_at = now;
+    updateRowById('UnitMedia', umLama.id, umLama);
+
+    var umBaru = buildBaseRecord(user.username, now, {
+      baris_order_id: umLama.baris_order_id,
+      armada_id: newArmadaId,
+      media_id: umLama.media_id,
+      status: 'DIJADWALKAN_PASANG',
+      target_tayang: targetAwal > 0 ? sisa : '',
+      tanggal_mulai_tayang: '',
+      tanggal_akhir_hitung: '',
+      induk_unit_id: umLama.id,
+      status_nobody: 'DIUSULKAN'
+    });
+    appendRows('UnitMedia', [umBaru]);
+
+    var gantiRec = buildBaseRecord(user.username, now, {
+      unit_lama_id: umLama.id,
+      unit_baru_id: umBaru.id,
+      tanggal_penggantian: tgl,
+      sisa_dipindah: sisa,
+      alasan_id: alasanId,
+      catatan: catatan
+    });
+    appendRows('Penggantian', [gantiRec]);
+
+    var createdTugas = [];
+    if (buatTugas && depoPoolId) {
+      var tPasang = buildBaseRecord(user.username, now, {
+        jenis: 'PEMASANGAN',
+        baris_order_id: umBaru.baris_order_id,
+        armada_id: newArmadaId,
+        petugas_id: '',
+        tanggal_jadwal: tgl,
+        depo_pool_id: depoPoolId,
+        status: 'DIJADWALKAN'
+      });
+      appendRows('Tugas', [tPasang]);
+      createdTugas.push(tPasang);
+      invalidateEntityCache('Tugas');
+    }
+
+    invalidateEntityCache('UnitMedia');
+    invalidateEntityCache('Penggantian');
+    writeAudit(user.username, 'UnitMedia', umLama.id, 'GANTI_BUS_AKTIF', umLama.armada_id, newArmadaId + ' (sisa ' + sisa + ')', gsGetAlasanNama(alasanId) + (catatan ? ' · ' + catatan : ''));
+    return {
+      ok: true,
+      data: { unitLama: umLama, unitBaru: umBaru, penggantian: gantiRec, createdTugas: createdTugas },
+      error: null
+    };
+  } finally {
+    lock.releaseLock();
+  }
+}
