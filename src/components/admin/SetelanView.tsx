@@ -1,5 +1,6 @@
-import React, { useState } from 'react';
-import { Save, RotateCcw, Server } from 'lucide-react';
+import React, { useRef, useState } from 'react';
+import { Check, Code2, Copy, Download, RotateCcw, Save, Server, X } from 'lucide-react';
+import codeGsSource from '../../../backend/Code.gs?raw';
 import { API_URL, IS_DEMO_MODE } from '../../config';
 import { apiCall } from '../../lib/api';
 import { resetDemoState } from '../../lib/demoStore';
@@ -35,6 +36,71 @@ export const SetelanView: React.FC<SetelanViewProps> = ({
   const [values, setValues] = useState<Record<string, string>>(initialMap);
   const [saving, setSaving] = useState(false);
   const [confirmReset, setConfirmReset] = useState(false);
+  const [copiedCode, setCopiedCode] = useState(false);
+  const [showCodeModal, setShowCodeModal] = useState(false);
+  const codeTextareaRef = useRef<HTMLTextAreaElement | null>(null);
+
+  const codeLineCount = codeGsSource.split('\n').length;
+  const codeSizeKb = Math.max(1, Math.round(codeGsSource.length / 1024));
+
+  const fallbackCopy = (text: string): boolean => {
+    try {
+      const ta = document.createElement('textarea');
+      ta.value = text;
+      ta.setAttribute('readonly', '');
+      ta.style.position = 'fixed';
+      ta.style.opacity = '0';
+      ta.style.pointerEvents = 'none';
+      document.body.appendChild(ta);
+      ta.select();
+      ta.setSelectionRange(0, text.length);
+      const ok = document.execCommand('copy');
+      document.body.removeChild(ta);
+      return ok;
+    } catch {
+      return false;
+    }
+  };
+
+  const handleCopyCodeGs = async () => {
+    let copied = false;
+    try {
+      if (navigator.clipboard && window.isSecureContext) {
+        await navigator.clipboard.writeText(codeGsSource);
+        copied = true;
+      }
+    } catch {
+      copied = false;
+    }
+    if (!copied) {
+      copied = fallbackCopy(codeGsSource);
+    }
+    if (copied) {
+      setCopiedCode(true);
+      onNotify('success', `Seluruh isi Code.gs (${codeLineCount} baris) berhasil disalin ke clipboard.`);
+      window.setTimeout(() => setCopiedCode(false), 3000);
+    } else {
+      setShowCodeModal(true);
+      onNotify('info', 'Browser membatasi salin otomatis. Gunakan tombol Pilih Semua lalu tekan Ctrl+C.');
+    }
+  };
+
+  const handleDownloadCodeGs = () => {
+    try {
+      const blob = new Blob([codeGsSource], { type: 'text/javascript;charset=utf-8' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = 'Code.gs';
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      URL.revokeObjectURL(url);
+      onNotify('success', 'File Code.gs berhasil diunduh.');
+    } catch {
+      onNotify('error', 'Gagal mengunduh file Code.gs.');
+    }
+  };
 
   const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -166,11 +232,108 @@ export const SetelanView: React.FC<SetelanViewProps> = ({
               <code className="font-mono text-slate-800">src/config.ts</code> lalu build ulang aplikasi.
             </li>
           </ol>
+          <div className="pt-3 border-t border-slate-100 space-y-2.5">
+            <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-500">
+              <span>
+                File sumber: <code className="font-mono text-slate-700">backend/Code.gs</code>
+              </span>
+              <span className="tabular-nums">
+                {codeLineCount.toLocaleString('id-ID')} baris · {codeSizeKb} KB
+              </span>
+            </div>
+            <div className="flex flex-wrap gap-2">
+              <button
+                type="button"
+                onClick={() => void handleCopyCodeGs()}
+                className="inline-flex items-center justify-center gap-1.5 rounded-lg bg-[#005EA8] px-3.5 py-2 text-xs font-semibold text-white hover:bg-[#0B3A6E] min-h-[38px] flex-1 sm:flex-none"
+              >
+                {copiedCode ? (
+                  <>
+                    <Check className="h-3.5 w-3.5" aria-hidden="true" />
+                    Tersalin!
+                  </>
+                ) : (
+                  <>
+                    <Copy className="h-3.5 w-3.5" aria-hidden="true" />
+                    Salin Code.gs
+                  </>
+                )}
+              </button>
+              <button
+                type="button"
+                onClick={handleDownloadCodeGs}
+                className="inline-flex items-center justify-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3.5 py-2 text-xs font-medium text-slate-700 hover:bg-slate-50 min-h-[38px]"
+              >
+                <Download className="h-3.5 w-3.5" aria-hidden="true" />
+                Unduh
+              </button>
+              <button
+                type="button"
+                onClick={() => setShowCodeModal(true)}
+                className="inline-flex items-center justify-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3.5 py-2 text-xs font-medium text-slate-700 hover:bg-slate-50 min-h-[38px]"
+              >
+                <Code2 className="h-3.5 w-3.5" aria-hidden="true" />
+                Lihat Kode
+              </button>
+            </div>
+          </div>
           <p className="text-[11px] text-slate-500 pt-2 border-t border-slate-100">
             Dokumen lengkap tersedia pada file <code className="font-mono">backend/DEPLOY.md</code>.
           </p>
         </section>
       </div>
+
+      {showCodeModal && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 p-4">
+          <div className="w-full max-w-4xl max-h-[88vh] flex flex-col rounded-2xl border border-slate-200 bg-white shadow-xl overflow-hidden">
+            <div className="px-5 py-3.5 border-b border-slate-200 flex items-center justify-between gap-3">
+              <div>
+                <h3 className="text-sm font-bold text-slate-900">Kode Backend — backend/Code.gs</h3>
+                <p className="text-[11px] text-slate-500 tabular-nums">
+                  {codeLineCount.toLocaleString('id-ID')} baris · {codeSizeKb} KB · Khusus Admin
+                </p>
+              </div>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => {
+                    codeTextareaRef.current?.focus();
+                    codeTextareaRef.current?.select();
+                  }}
+                  className="rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50 min-h-[34px]"
+                >
+                  Pilih Semua
+                </button>
+                <button
+                  type="button"
+                  onClick={() => void handleCopyCodeGs()}
+                  className="inline-flex items-center gap-1.5 rounded-lg bg-[#005EA8] px-3 py-1.5 text-xs font-semibold text-white hover:bg-[#0B3A6E] min-h-[34px]"
+                >
+                  {copiedCode ? <Check className="h-3.5 w-3.5" aria-hidden="true" /> : <Copy className="h-3.5 w-3.5" aria-hidden="true" />}
+                  {copiedCode ? 'Tersalin!' : 'Salin Semua'}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setShowCodeModal(false)}
+                  aria-label="Tutup jendela kode"
+                  className="p-1.5 text-slate-500 hover:text-slate-900"
+                >
+                  <X className="h-4 w-4" />
+                </button>
+              </div>
+            </div>
+            <div className="p-4 flex-1 min-h-0 flex flex-col">
+              <textarea
+                ref={codeTextareaRef}
+                readOnly
+                value={codeGsSource}
+                spellCheck={false}
+                className="w-full flex-1 min-h-[340px] rounded-xl border border-slate-200 bg-slate-950 text-slate-100 font-mono text-[11px] leading-relaxed p-4 focus:outline-none"
+              />
+            </div>
+          </div>
+        </div>
+      )}
 
       {confirmReset && (
         <ConfirmModal
