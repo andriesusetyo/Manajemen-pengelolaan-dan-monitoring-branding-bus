@@ -3,6 +3,7 @@ import { Check, Copy, Save, RotateCcw, Upload } from 'lucide-react';
 import type { MasterDataMap, MatriksMedia } from '../../types';
 import { apiCall } from '../../lib/api';
 import { formatMediaKategori } from '../../lib/utils';
+import { SearchableSelect } from '../SearchableSelect';
 
 interface MatriksMediaEditorProps {
   master: MasterDataMap;
@@ -164,7 +165,7 @@ export const MatriksMediaEditor: React.FC<MatriksMediaEditorProps> = ({
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
-          <select
+          <SearchableSelect
             value={copySourceId}
             onChange={(e) => setCopySourceId(e.target.value)}
             className="rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs text-slate-700 min-h-[36px]"
@@ -178,7 +179,7 @@ export const MatriksMediaEditor: React.FC<MatriksMediaEditorProps> = ({
                   {t.nama}
                 </option>
               ))}
-          </select>
+          </SearchableSelect>
           <button
             type="button"
             onClick={handleCopyFromTipe}

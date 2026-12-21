@@ -4,6 +4,7 @@ import type { BarisOrder, MasterDataMap, OrderRecord, UnitMedia } from '../../ty
 import { apiCall } from '../../lib/api';
 import { calcComboAvailability, todayWIB } from '../../lib/availability';
 import { BodyNumberPicker } from './BodyNumberPicker';
+import { SearchableSelect } from '../SearchableSelect';
 
 interface DraftBaris {
   tempId: string;
@@ -195,7 +196,7 @@ export const OrderWizardModal: React.FC<OrderWizardModalProps> = ({
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 max-w-2xl">
               <div className="sm:col-span-2">
                 <label className="block text-sm font-medium text-slate-800 mb-1">Agency / Mitra</label>
-                <select
+                <SearchableSelect
                   value={agencyId}
                   onChange={(e) => handleAgencyChange(e.target.value)}
                   className="w-full rounded-lg border border-slate-300 px-3.5 py-2.5 text-sm min-h-[44px]"
@@ -203,13 +204,13 @@ export const OrderWizardModal: React.FC<OrderWizardModalProps> = ({
                   {activeAgency.map((a) => (
                     <option key={a.id} value={a.id}>{a.nama}</option>
                   ))}
-                </select>
+                </SearchableSelect>
               </div>
               <div>
                 <label className="block text-sm font-medium text-slate-800 mb-1">
                   Sales (Penanggung Jawab)
                 </label>
-                <select
+                <SearchableSelect
                   value={salesId}
                   onChange={(e) => setSalesId(e.target.value)}
                   className="w-full rounded-lg border border-slate-300 px-3.5 py-2.5 text-sm min-h-[44px]"
@@ -221,7 +222,7 @@ export const OrderWizardModal: React.FC<OrderWizardModalProps> = ({
                       {s.nik ? ` (${s.nik})` : ''}
                     </option>
                   ))}
-                </select>
+                </SearchableSelect>
                 {activeSales.length === 0 && (
                   <p className="mt-1 text-[11px] text-amber-700">
                     Master Sales masih kosong. Tambahkan di menu Master Data → Sales.
@@ -319,7 +320,7 @@ export const OrderWizardModal: React.FC<OrderWizardModalProps> = ({
                       </div>
                       <div>
                         <label className="block text-xs font-medium text-slate-700 mb-1">Rute</label>
-                        <select
+                        <SearchableSelect
                           value={ln.rute_id}
                           onChange={(e) => updateLine(ln.tempId, { rute_id: e.target.value })}
                           className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm min-h-[40px]"
@@ -327,11 +328,11 @@ export const OrderWizardModal: React.FC<OrderWizardModalProps> = ({
                           {activeRute.map((r) => (
                             <option key={r.id} value={r.id}>{r.kode_rute} — {r.nama_rute}</option>
                           ))}
-                        </select>
+                        </SearchableSelect>
                       </div>
                       <div>
                         <label className="block text-xs font-medium text-slate-700 mb-1">Tipe Bus</label>
-                        <select
+                        <SearchableSelect
                           value={ln.tipe_bus_id}
                           onChange={(e) => updateLine(ln.tempId, { tipe_bus_id: e.target.value, armada_ids: [] })}
                           className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm min-h-[40px]"
@@ -339,7 +340,7 @@ export const OrderWizardModal: React.FC<OrderWizardModalProps> = ({
                           {activeTipe.map((t) => (
                             <option key={t.id} value={t.id}>{t.nama}</option>
                           ))}
-                        </select>
+                        </SearchableSelect>
                       </div>
                     </div>
 
@@ -397,14 +398,14 @@ export const OrderWizardModal: React.FC<OrderWizardModalProps> = ({
                       </div>
                       <div>
                         <label className="block text-xs font-medium text-slate-700 mb-1">Pola Hari</label>
-                        <select
+                        <SearchableSelect
                           value={ln.pola_hari}
                           onChange={(e) => updateLine(ln.tempId, { pola_hari: e.target.value as 'HARI_KERJA' | 'SETIAP_HARI' })}
                           className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm min-h-[40px]"
                         >
                           <option value="SETIAP_HARI">Setiap Hari</option>
                           <option value="HARI_KERJA">Hari Kerja (Sen–Jum)</option>
-                        </select>
+                        </SearchableSelect>
                       </div>
                       <div className="col-span-2 lg:col-span-1">
                         <label className="block text-xs font-medium text-slate-700 mb-1">

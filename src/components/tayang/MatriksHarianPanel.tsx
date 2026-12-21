@@ -10,6 +10,7 @@ import {
 } from '../../lib/tayangCalc';
 import { exportMatriksExcel, exportMatriksPdf, formatBulanID } from '../../lib/matriksExport';
 import { formatTanggalID } from '../../lib/utils';
+import { SearchableSelect } from '../SearchableSelect';
 
 interface MatriksHarianPanelProps {
   data: BootstrapData;
@@ -137,7 +138,7 @@ export const MatriksHarianPanel: React.FC<MatriksHarianPanelProps> = ({ data, on
           </div>
           <div>
             <label className="block text-[11px] font-semibold text-slate-600 mb-1">Order</label>
-            <select
+            <SearchableSelect
               value={orderId}
               onChange={(e) => setOrderId(e.target.value)}
               className="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 min-h-[38px]"
@@ -148,11 +149,11 @@ export const MatriksHarianPanel: React.FC<MatriksHarianPanelProps> = ({ data, on
                 .map((o) => (
                   <option key={o.id} value={o.id}>{o.no_order}</option>
                 ))}
-            </select>
+            </SearchableSelect>
           </div>
           <div>
             <label className="block text-[11px] font-semibold text-slate-600 mb-1">Operator</label>
-            <select
+            <SearchableSelect
               value={operatorId}
               onChange={(e) => setOperatorId(e.target.value)}
               className="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 min-h-[38px]"
@@ -161,7 +162,7 @@ export const MatriksHarianPanel: React.FC<MatriksHarianPanelProps> = ({ data, on
               {master.Operator.filter((o) => o.aktif).map((o) => (
                 <option key={o.id} value={o.id}>{o.nama}</option>
               ))}
-            </select>
+            </SearchableSelect>
           </div>
           <div>
             <label className="block text-[11px] font-semibold text-slate-600 mb-1">Cari Unit</label>

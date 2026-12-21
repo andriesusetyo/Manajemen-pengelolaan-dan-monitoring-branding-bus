@@ -4,6 +4,7 @@ import type { BarisOrder, MasterDataMap, OrderRecord, UnitMedia } from '../../ty
 import { calcAvailability } from '../../lib/availability';
 import { formatMediaKategori } from '../../lib/utils';
 import { BodyNumberPicker } from './BodyNumberPicker';
+import { SearchableSelect } from '../SearchableSelect';
 
 interface KetersediaanViewProps {
   master: MasterDataMap;
@@ -108,7 +109,7 @@ export const KetersediaanView: React.FC<KetersediaanViewProps> = ({
               className="w-full rounded-lg border border-slate-300 bg-white pl-9 pr-3 py-2 text-sm min-h-[42px]"
             />
           </div>
-          <select
+          <SearchableSelect
             value={ruteFilter}
             onChange={(e) => setRuteFilter(e.target.value)}
             className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm min-h-[42px]"
@@ -120,8 +121,8 @@ export const KetersediaanView: React.FC<KetersediaanViewProps> = ({
                 {r.kode_rute} — {r.nama_rute}
               </option>
             ))}
-          </select>
-          <select
+          </SearchableSelect>
+          <SearchableSelect
             value={tipeFilter}
             onChange={(e) => setTipeFilter(e.target.value)}
             className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm min-h-[42px]"
@@ -133,7 +134,7 @@ export const KetersediaanView: React.FC<KetersediaanViewProps> = ({
                 {t.nama}
               </option>
             ))}
-          </select>
+          </SearchableSelect>
         </div>
       </div>
 

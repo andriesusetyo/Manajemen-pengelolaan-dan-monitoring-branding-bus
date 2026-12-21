@@ -10,6 +10,7 @@ import {
   type ReportFilter,
   type ReportId,
 } from '../../lib/reportGenerator';
+import { SearchableSelect } from '../SearchableSelect';
 
 interface LaporanViewProps {
   data: BootstrapData;
@@ -127,21 +128,21 @@ export const LaporanView: React.FC<LaporanViewProps> = ({ data, onNotify }) => {
           <div className="grid grid-cols-2 sm:grid-cols-5 gap-2.5 pt-3 border-t border-slate-100 text-xs">
             <div>
               <label className="block text-[11px] font-semibold text-slate-600 mb-1">Order</label>
-              <select value={orderId} onChange={(e) => setOrderId(e.target.value)} className="w-full rounded-lg border border-slate-300 bg-white px-2 py-1.5 min-h-[36px]">
+              <SearchableSelect value={orderId} onChange={(e) => setOrderId(e.target.value)} className="w-full rounded-lg border border-slate-300 bg-white px-2 py-1.5 min-h-[36px]">
                 <option value="">Semua Order</option>
                 {orders.filter((o) => o.aktif).map((o) => (
                   <option key={o.id} value={o.id}>{o.no_order}</option>
                 ))}
-              </select>
+              </SearchableSelect>
             </div>
             <div>
               <label className="block text-[11px] font-semibold text-slate-600 mb-1">Operator</label>
-              <select value={operatorId} onChange={(e) => setOperatorId(e.target.value)} className="w-full rounded-lg border border-slate-300 bg-white px-2 py-1.5 min-h-[36px]">
+              <SearchableSelect value={operatorId} onChange={(e) => setOperatorId(e.target.value)} className="w-full rounded-lg border border-slate-300 bg-white px-2 py-1.5 min-h-[36px]">
                 <option value="">Semua Operator</option>
                 {master.Operator.filter((o) => o.aktif).map((o) => (
                   <option key={o.id} value={o.id}>{o.nama}</option>
                 ))}
-              </select>
+              </SearchableSelect>
             </div>
             <div>
               <label className="block text-[11px] font-semibold text-slate-600 mb-1">Bulan</label>

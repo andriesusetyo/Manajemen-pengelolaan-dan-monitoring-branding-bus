@@ -20,6 +20,7 @@ import { apiCall } from '../../lib/api';
 import { todayWIB } from '../../lib/availability';
 import { formatTanggalID } from '../../lib/utils';
 import { URAIAN_MANUAL_ID } from '../../lib/baPdfGenerator';
+import { SearchableSelect } from '../SearchableSelect';
 
 interface PersetujuanBAViewProps {
   data: BootstrapData;
@@ -500,7 +501,7 @@ export const PersetujuanBAView: React.FC<PersetujuanBAViewProps> = ({
               </p>
               <div>
                 <label className="block text-xs font-semibold text-slate-800 mb-1">Alasan Penolakan / Revisi (Wajib)</label>
-                <select
+                <SearchableSelect
                   required
                   value={rejectAlasan}
                   onChange={(e) => setRejectAlasan(e.target.value)}
@@ -510,7 +511,7 @@ export const PersetujuanBAView: React.FC<PersetujuanBAViewProps> = ({
                   {alasanRevisiList.map((a) => (
                     <option key={a.id} value={a.id}>{a.nama}</option>
                   ))}
-                </select>
+                </SearchableSelect>
               </div>
               <div>
                 <label className="block text-xs font-semibold text-slate-800 mb-1">Catatan Bebas</label>

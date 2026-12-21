@@ -4,6 +4,7 @@ import type { UserProfile, UserRole } from '../../types';
 import { apiCall } from '../../lib/api';
 import { formatTanggalID, PERAN_LABEL } from '../../lib/utils';
 import { ConfirmModal } from '../ConfirmModal';
+import { SearchableSelect } from '../SearchableSelect';
 
 interface PenggunaViewProps {
   currentUser: UserProfile;
@@ -289,7 +290,7 @@ export const PenggunaView: React.FC<PenggunaViewProps> = ({
               </div>
               <div>
                 <label className="block text-sm font-medium text-slate-800 mb-1">Peran</label>
-                <select
+                <SearchableSelect
                   value={editing.peran || 'PETUGAS'}
                   onChange={(e) => setEditing({ ...editing, peran: e.target.value as UserRole })}
                   className="w-full rounded-lg border border-slate-300 px-3.5 py-2 text-sm min-h-[42px]"
@@ -297,7 +298,7 @@ export const PenggunaView: React.FC<PenggunaViewProps> = ({
                   <option value="ADMIN">Admin (Akses Penuh)</option>
                   <option value="KOORDINATOR">Koordinator (Kantor)</option>
                   <option value="PETUGAS">Petugas Lapangan (Mobile)</option>
-                </select>
+                </SearchableSelect>
               </div>
               <div className="grid grid-cols-2 gap-3">
                 <div>

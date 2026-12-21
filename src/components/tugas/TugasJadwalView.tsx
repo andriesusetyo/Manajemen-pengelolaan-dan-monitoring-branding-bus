@@ -27,6 +27,7 @@ import { apiCall } from '../../lib/api';
 import { getArmadaCandidates, todayWIB, TUGAS_STATUS_LABEL } from '../../lib/availability';
 import { formatTanggalID } from '../../lib/utils';
 import { EksekusiTugasModal } from '../lapangan/EksekusiTugasModal';
+import { SearchableSelect } from '../SearchableSelect';
 
 interface TugasJadwalViewProps {
   data: BootstrapData;
@@ -340,7 +341,7 @@ export const TugasJadwalView: React.FC<TugasJadwalViewProps> = ({
             />
           </div>
 
-          <select
+          <SearchableSelect
             value={jenisFilter}
             onChange={(e) => setJenisFilter(e.target.value as 'SEMUA' | TugasJenis)}
             className="rounded-lg border border-slate-300 bg-white px-2.5 py-2 text-xs min-h-[40px]"
@@ -349,9 +350,9 @@ export const TugasJadwalView: React.FC<TugasJadwalViewProps> = ({
             <option value="SEMUA">Semua Jenis</option>
             <option value="PEMASANGAN">Pemasangan</option>
             <option value="PELEPASAN">Pelepasan</option>
-          </select>
+          </SearchableSelect>
 
-          <select
+          <SearchableSelect
             value={statusFilter}
             onChange={(e) => setStatusFilter(e.target.value)}
             className="rounded-lg border border-slate-300 bg-white px-2.5 py-2 text-xs min-h-[40px]"
@@ -361,10 +362,10 @@ export const TugasJadwalView: React.FC<TugasJadwalViewProps> = ({
             {Object.entries(TUGAS_STATUS_LABEL).map(([k, lbl]) => (
               <option key={k} value={k}>{lbl}</option>
             ))}
-          </select>
+          </SearchableSelect>
 
           {!isPetugas && (
-            <select
+            <SearchableSelect
               value={petugasFilter}
               onChange={(e) => setPetugasFilter(e.target.value)}
               className="rounded-lg border border-slate-300 bg-white px-2.5 py-2 text-xs min-h-[40px]"
@@ -375,7 +376,7 @@ export const TugasJadwalView: React.FC<TugasJadwalViewProps> = ({
               {petugasList.map((p) => (
                 <option key={p.id} value={p.id}>Khusus: {p.nama}</option>
               ))}
-            </select>
+            </SearchableSelect>
           )}
         </div>
 
@@ -643,7 +644,7 @@ export const TugasJadwalView: React.FC<TugasJadwalViewProps> = ({
             <form onSubmit={handleCreate} className="p-6 space-y-4">
               <div>
                 <label className="block text-sm font-medium text-slate-800 mb-1">Jenis Tugas</label>
-                <select
+                <SearchableSelect
                   value={newJenis}
                   onChange={(e) => {
                     setNewJenis(e.target.value as TugasJenis);
@@ -653,11 +654,11 @@ export const TugasJadwalView: React.FC<TugasJadwalViewProps> = ({
                 >
                   <option value="PEMASANGAN">Pemasangan</option>
                   <option value="PELEPASAN">Pelepasan</option>
-                </select>
+                </SearchableSelect>
               </div>
               <div>
                 <label className="block text-sm font-medium text-slate-800 mb-1">Bus & Order</label>
-                <select
+                <SearchableSelect
                   required
                   value={newTargetKey}
                   onChange={(e) => setNewTargetKey(e.target.value)}
@@ -667,7 +668,7 @@ export const TugasJadwalView: React.FC<TugasJadwalViewProps> = ({
                   {schedulableOptions.map((o) => (
                     <option key={o.key} value={o.key}>{o.label}</option>
                   ))}
-                </select>
+                </SearchableSelect>
                 {schedulableOptions.length === 0 && (
                   <p className="mt-1 text-xs text-amber-700">
                     Tidak ada UnitMedia berstatus {newJenis === 'PELEPASAN' ? 'DIJADWALKAN_LEPAS' : 'DIJADWALKAN_PASANG'}.
@@ -680,20 +681,20 @@ export const TugasJadwalView: React.FC<TugasJadwalViewProps> = ({
               </div>
               <div>
                 <label className="block text-sm font-medium text-slate-800 mb-1">Depo / Pool</label>
-                <select required value={newDepo} onChange={(e) => setNewDepo(e.target.value)} className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm min-h-[42px]">
+                <SearchableSelect required value={newDepo} onChange={(e) => setNewDepo(e.target.value)} className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm min-h-[42px]">
                   {master.DepoPool.filter((d) => d.aktif).map((d) => (
                     <option key={d.id} value={d.id}>{d.nama}</option>
                   ))}
-                </select>
+                </SearchableSelect>
               </div>
               <div>
                 <label className="block text-sm font-medium text-slate-800 mb-1">Penugasan Petugas</label>
-                <select value={newPetugas} onChange={(e) => setNewPetugas(e.target.value)} className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm min-h-[42px]">
+                <SearchableSelect value={newPetugas} onChange={(e) => setNewPetugas(e.target.value)} className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm min-h-[42px]">
                   <option value="">Semua Petugas (Fleksibel)</option>
                   {petugasList.map((p) => (
                     <option key={p.id} value={p.id}>Khusus: {p.nama} ({p.username})</option>
                   ))}
-                </select>
+                </SearchableSelect>
               </div>
               <div className="flex justify-end gap-2 pt-2 border-t border-slate-100">
                 <button type="button" onClick={() => setShowCreate(false)} className="rounded-lg border border-slate-300 px-4 py-2 text-sm min-h-[40px]">Batal</button>
@@ -726,29 +727,29 @@ export const TugasJadwalView: React.FC<TugasJadwalViewProps> = ({
               </div>
               <div>
                 <label className="block text-sm font-medium text-slate-800 mb-1">Depo / Pool</label>
-                <select value={reschDepo} onChange={(e) => setReschDepo(e.target.value)} className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm min-h-[42px]">
+                <SearchableSelect value={reschDepo} onChange={(e) => setReschDepo(e.target.value)} className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm min-h-[42px]">
                   {master.DepoPool.filter((d) => d.aktif).map((d) => (
                     <option key={d.id} value={d.id}>{d.nama}</option>
                   ))}
-                </select>
+                </SearchableSelect>
               </div>
               <div>
                 <label className="block text-sm font-medium text-slate-800 mb-1">Penugasan Petugas</label>
-                <select value={reschPetugas} onChange={(e) => setReschPetugas(e.target.value)} className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm min-h-[42px]">
+                <SearchableSelect value={reschPetugas} onChange={(e) => setReschPetugas(e.target.value)} className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm min-h-[42px]">
                   <option value="">Semua Petugas (Fleksibel)</option>
                   {petugasList.map((p) => (
                     <option key={p.id} value={p.id}>Khusus: {p.nama}</option>
                   ))}
-                </select>
+                </SearchableSelect>
               </div>
               <div>
                 <label className="block text-sm font-medium text-slate-800 mb-1">Alasan Perubahan (Wajib)</label>
-                <select required value={reschAlasan} onChange={(e) => setReschAlasan(e.target.value)} className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm min-h-[42px]">
+                <SearchableSelect required value={reschAlasan} onChange={(e) => setReschAlasan(e.target.value)} className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm min-h-[42px]">
                   <option value="">Pilih alasan...</option>
                   {alasanJadwal.map((a) => (
                     <option key={a.id} value={a.id}>{a.nama}</option>
                   ))}
-                </select>
+                </SearchableSelect>
               </div>
               <div>
                 <label className="block text-sm font-medium text-slate-800 mb-1">Catatan Bebas</label>
@@ -781,7 +782,7 @@ export const TugasJadwalView: React.FC<TugasJadwalViewProps> = ({
               </p>
               <div>
                 <label className="block text-sm font-medium text-slate-800 mb-1">Nomor Body Pengganti</label>
-                <select required value={swapArmadaId} onChange={(e) => setSwapArmadaId(e.target.value)} className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm min-h-[42px]">
+                <SearchableSelect required value={swapArmadaId} onChange={(e) => setSwapArmadaId(e.target.value)} className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm min-h-[42px]">
                   <option value="">Pilih nomor body...</option>
                   {swapCandidates.map((c) => (
                     <option key={c.armada.id} value={c.armada.id}>
@@ -789,16 +790,16 @@ export const TugasJadwalView: React.FC<TugasJadwalViewProps> = ({
                       {c.conflictExclusive.length > 0 ? ' (Media eksklusif terisi!)' : ''}
                     </option>
                   ))}
-                </select>
+                </SearchableSelect>
               </div>
               <div>
                 <label className="block text-sm font-medium text-slate-800 mb-1">Alasan Penggantian (Wajib)</label>
-                <select required value={swapAlasan} onChange={(e) => setSwapAlasan(e.target.value)} className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm min-h-[42px]">
+                <SearchableSelect required value={swapAlasan} onChange={(e) => setSwapAlasan(e.target.value)} className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm min-h-[42px]">
                   <option value="">Pilih alasan...</option>
                   {alasanGantiBus.map((a) => (
                     <option key={a.id} value={a.id}>{a.nama}</option>
                   ))}
-                </select>
+                </SearchableSelect>
               </div>
               <div>
                 <label className="block text-sm font-medium text-slate-800 mb-1">Catatan Bebas</label>
@@ -835,12 +836,12 @@ export const TugasJadwalView: React.FC<TugasJadwalViewProps> = ({
               </div>
               <div>
                 <label className="block text-sm font-medium text-slate-800 mb-1">Alasan (Wajib)</label>
-                <select required value={failAlasan} onChange={(e) => setFailAlasan(e.target.value)} className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm min-h-[42px]">
+                <SearchableSelect required value={failAlasan} onChange={(e) => setFailAlasan(e.target.value)} className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm min-h-[42px]">
                   <option value="">Pilih alasan...</option>
                   {alasanJadwal.map((a) => (
                     <option key={a.id} value={a.id}>{a.nama}</option>
                   ))}
-                </select>
+                </SearchableSelect>
               </div>
               <div>
                 <label className="block text-sm font-medium text-slate-800 mb-1">Catatan Lapangan</label>

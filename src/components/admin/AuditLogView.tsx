@@ -3,6 +3,7 @@ import { Search, RefreshCw } from 'lucide-react';
 import type { AuditLogItem } from '../../types';
 import { apiCall } from '../../lib/api';
 import { formatTanggalID } from '../../lib/utils';
+import { SearchableSelect } from '../SearchableSelect';
 
 const ENTITAS_OPTIONS = [
   '',
@@ -68,7 +69,7 @@ export const AuditLogView: React.FC = () => {
             className="w-full rounded-lg border border-slate-300 bg-white pl-9 pr-3 py-2 text-sm min-h-[42px]"
           />
         </form>
-        <select
+        <SearchableSelect
           value={entitas}
           onChange={(e) => setEntitas(e.target.value)}
           className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm min-h-[42px]"
@@ -78,7 +79,7 @@ export const AuditLogView: React.FC = () => {
           {ENTITAS_OPTIONS.filter(Boolean).map((ent) => (
             <option key={ent} value={ent}>{ent}</option>
           ))}
-        </select>
+        </SearchableSelect>
         <button
           type="button"
           onClick={() => void loadLogs()}

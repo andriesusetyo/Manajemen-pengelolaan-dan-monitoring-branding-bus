@@ -43,6 +43,7 @@ import { processUploadQueue } from '../../lib/offlineQueue';
 import { formatTanggalID, generateId } from '../../lib/utils';
 import { todayWIB } from '../../lib/availability';
 import { SignaturePad } from './SignaturePad';
+import { SearchableSelect } from '../SearchableSelect';
 
 interface EksekusiTugasModalProps {
   data: BootstrapData;
@@ -996,7 +997,7 @@ export const EksekusiTugasModal: React.FC<EksekusiTugasModalProps> = ({
                       )}
                     </div>
                     {p.isLocal && !ttdLocked && (
-                      <select
+                      <SearchableSelect
                         aria-label="Pindahkan foto ke slot BA lain"
                         value={hasExactOption ? currentKey : '__keep__'}
                         onChange={(e) => {
@@ -1009,7 +1010,7 @@ export const EksekusiTugasModal: React.FC<EksekusiTugasModalProps> = ({
                         {remapOptions.map((o) => (
                           <option key={o.value} value={o.value}>Pindah: {o.label}</option>
                         ))}
-                      </select>
+                      </SearchableSelect>
                     )}
                   </div>
                 </div>
@@ -1629,7 +1630,7 @@ export const EksekusiTugasModal: React.FC<EksekusiTugasModalProps> = ({
               </p>
               <div>
                 <label className="block text-xs font-semibold text-slate-800 mb-1">Alasan Revisi (Wajib)</label>
-                <select
+                <SearchableSelect
                   required
                   value={unlockAlasan}
                   onChange={(e) => setUnlockAlasan(e.target.value)}
@@ -1639,7 +1640,7 @@ export const EksekusiTugasModal: React.FC<EksekusiTugasModalProps> = ({
                   {alasanRevisiList.map((a) => (
                     <option key={a.id} value={a.id}>{a.nama}</option>
                   ))}
-                </select>
+                </SearchableSelect>
               </div>
               <div>
                 <label className="block text-xs font-semibold text-slate-800 mb-1">Catatan</label>

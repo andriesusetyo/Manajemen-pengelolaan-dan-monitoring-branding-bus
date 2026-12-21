@@ -19,6 +19,7 @@ import {
 import { MatriksMediaEditor } from './MatriksMediaEditor';
 import { MasterImportModal } from './MasterImportModal';
 import { ConfirmModal } from '../ConfirmModal';
+import { SearchableSelect } from '../SearchableSelect';
 
 interface MasterDataViewProps {
   master: MasterDataMap;
@@ -589,7 +590,7 @@ export const MasterDataView: React.FC<MasterDataViewProps> = ({
                   className="w-full rounded-lg border border-slate-300 bg-white pl-9 pr-3 py-2 text-sm text-slate-900 min-h-[42px]"
                 />
               </div>
-              <select
+              <SearchableSelect
                 value={statusFilter}
                 onChange={(e) => {
                   setStatusFilter(e.target.value as 'AKTIF' | 'NONAKTIF' | 'SEMUA');
@@ -601,9 +602,9 @@ export const MasterDataView: React.FC<MasterDataViewProps> = ({
                 <option value="AKTIF">Aktif</option>
                 <option value="NONAKTIF">Nonaktif</option>
                 <option value="SEMUA">Semua</option>
-              </select>
+              </SearchableSelect>
               {activeTab === 'Media' && (
-                <select
+                <SearchableSelect
                   value={mediaKategoriFilter}
                   onChange={(e) => {
                     setMediaKategoriFilter(e.target.value);
@@ -618,7 +619,7 @@ export const MasterDataView: React.FC<MasterDataViewProps> = ({
                       {formatMediaKategori(kat)}
                     </option>
                   ))}
-                </select>
+                </SearchableSelect>
               )}
             </div>
 
@@ -819,7 +820,7 @@ export const MasterDataView: React.FC<MasterDataViewProps> = ({
                   </div>
                   <div>
                     <label className="block text-sm font-medium text-slate-800 mb-1">Tipe Bus</label>
-                    <select
+                    <SearchableSelect
                       required
                       value={String(editing._tipe_bus_id || '')}
                       onChange={(e) => setEditing({ ...editing, _tipe_bus_id: e.target.value })}
@@ -829,7 +830,7 @@ export const MasterDataView: React.FC<MasterDataViewProps> = ({
                       {master.TipeBus.filter((t) => t.aktif).map((t) => (
                         <option key={t.id} value={t.id}>{t.nama}</option>
                       ))}
-                    </select>
+                    </SearchableSelect>
                   </div>
                   <div>
                     <label className="block text-sm font-medium text-slate-800 mb-1">Jenis Bus</label>
@@ -867,7 +868,7 @@ export const MasterDataView: React.FC<MasterDataViewProps> = ({
                   </div>
                   <div>
                     <label className="block text-sm font-medium text-slate-800 mb-1">Operator</label>
-                    <select
+                    <SearchableSelect
                       required
                       value={String(editing._operator_id || '')}
                       onChange={(e) => setEditing({ ...editing, _operator_id: e.target.value })}
@@ -877,7 +878,7 @@ export const MasterDataView: React.FC<MasterDataViewProps> = ({
                       {master.Operator.filter((o) => o.aktif).map((o) => (
                         <option key={o.id} value={o.id}>{o.nama}</option>
                       ))}
-                    </select>
+                    </SearchableSelect>
                   </div>
                   {Boolean(editing.id) && (
                     <p className="rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-xs text-slate-600">
@@ -902,7 +903,7 @@ export const MasterDataView: React.FC<MasterDataViewProps> = ({
                   </div>
                   <div>
                     <label className="block text-sm font-medium text-slate-800 mb-1">Tipe Bus</label>
-                    <select
+                    <SearchableSelect
                       required
                       value={String(editing.tipe_bus_id || '')}
                       onChange={(e) => setEditing({ ...editing, tipe_bus_id: e.target.value })}
@@ -911,11 +912,11 @@ export const MasterDataView: React.FC<MasterDataViewProps> = ({
                       {master.TipeBus.filter((t) => t.aktif).map((t) => (
                         <option key={t.id} value={t.id}>{t.nama}</option>
                       ))}
-                    </select>
+                    </SearchableSelect>
                   </div>
                   <div>
                     <label className="block text-sm font-medium text-slate-800 mb-1">Operator</label>
-                    <select
+                    <SearchableSelect
                       required
                       value={String(editing.operator_id || '')}
                       onChange={(e) => setEditing({ ...editing, operator_id: e.target.value })}
@@ -924,7 +925,7 @@ export const MasterDataView: React.FC<MasterDataViewProps> = ({
                       {master.Operator.filter((o) => o.aktif).map((o) => (
                         <option key={o.id} value={o.id}>{o.nama}</option>
                       ))}
-                    </select>
+                    </SearchableSelect>
                   </div>
                 </>
               )}
@@ -969,7 +970,7 @@ export const MasterDataView: React.FC<MasterDataViewProps> = ({
                 <>
                   <div>
                     <label className="block text-sm font-medium text-slate-800 mb-1">Rute</label>
-                    <select
+                    <SearchableSelect
                       required
                       value={String(editing.rute_id || '')}
                       onChange={(e) => setEditing({ ...editing, rute_id: e.target.value })}
@@ -978,11 +979,11 @@ export const MasterDataView: React.FC<MasterDataViewProps> = ({
                       {master.Rute.filter((r) => r.aktif).map((r) => (
                         <option key={r.id} value={r.id}>{r.kode_rute} — {r.nama_rute}</option>
                       ))}
-                    </select>
+                    </SearchableSelect>
                   </div>
                   <div>
                     <label className="block text-sm font-medium text-slate-800 mb-1">Jenis Bus</label>
-                    <select
+                    <SearchableSelect
                       required
                       value={String(editing.jenis_bus_id || '')}
                       onChange={(e) => setEditing({ ...editing, jenis_bus_id: e.target.value })}
@@ -991,7 +992,7 @@ export const MasterDataView: React.FC<MasterDataViewProps> = ({
                       {master.JenisBus.filter((j) => j.aktif).map((j) => (
                         <option key={j.id} value={j.id}>{j.label}</option>
                       ))}
-                    </select>
+                    </SearchableSelect>
                   </div>
                   <div>
                     <label className="block text-sm font-medium text-slate-800 mb-1">Jumlah Unit</label>
@@ -1044,7 +1045,7 @@ export const MasterDataView: React.FC<MasterDataViewProps> = ({
                         autoFocus
                       />
                     ) : (
-                      <select
+                      <SearchableSelect
                         value={String(editing.kategori || mediaKategoriOptions[0] || 'INTERIOR')}
                         onChange={(e) => {
                           if (e.target.value === '__NEW__') {
@@ -1062,7 +1063,7 @@ export const MasterDataView: React.FC<MasterDataViewProps> = ({
                           </option>
                         ))}
                         <option value="__NEW__">+ Tambah kategori baru...</option>
-                      </select>
+                      </SearchableSelect>
                     )}
                     <p className="mt-1 text-xs text-slate-500">
                       Anda bisa memilih kategori yang tersedia, mengetik kategori baru, atau mengganti nama lewat tombol <strong>Kelola Kategori</strong>.
@@ -1176,7 +1177,7 @@ export const MasterDataView: React.FC<MasterDataViewProps> = ({
                   </div>
                   <div>
                     <label className="block text-sm font-medium text-slate-800 mb-1">Kategori</label>
-                    <select
+                    <SearchableSelect
                       value={String(editing.kategori || 'JADWAL')}
                       onChange={(e) => setEditing({ ...editing, kategori: e.target.value })}
                       className="w-full rounded-lg border border-slate-300 px-3.5 py-2 text-sm min-h-[42px]"
@@ -1184,7 +1185,7 @@ export const MasterDataView: React.FC<MasterDataViewProps> = ({
                       {Object.entries(ALASAN_KATEGORI_LABEL).map(([k, lbl]) => (
                         <option key={k} value={k}>{lbl}</option>
                       ))}
-                    </select>
+                    </SearchableSelect>
                   </div>
                 </>
               )}

@@ -42,6 +42,7 @@ import {
 } from '../../lib/tayangCalc';
 import { formatTanggalID } from '../../lib/utils';
 import { MatriksHarianPanel } from './MatriksHarianPanel';
+import { SearchableSelect } from '../SearchableSelect';
 
 export interface TayangStatePatch {
   unggahanTayang?: UnggahanTayang[];
@@ -835,7 +836,7 @@ export const TayangView: React.FC<TayangViewProps> = ({ data, onPatch, onNotify 
                   </button>
                 ))}
               </div>
-              <select
+              <SearchableSelect
                 value={anomaliFilter}
                 onChange={(e) => setAnomaliFilter(e.target.value as 'SEMUA' | TayangAnomali)}
                 className="rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs min-h-[38px]"
@@ -845,7 +846,7 @@ export const TayangView: React.FC<TayangViewProps> = ({ data, onPatch, onNotify 
                 <option value="TIDAK_MUNCUL">Tidak Muncul</option>
                 <option value="RUTE_BERBEDA">Rute Berbeda</option>
                 <option value="HANYA_REALISASI">Hanya Realisasi</option>
-              </select>
+              </SearchableSelect>
               <div className="relative min-w-[180px]">
                 <Search className="h-3.5 w-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" aria-hidden="true" />
                 <input
@@ -1112,10 +1113,10 @@ export const TayangView: React.FC<TayangViewProps> = ({ data, onPatch, onNotify 
               )}
               <div>
                 <label className="block text-xs font-semibold text-slate-800 mb-1">Alasan Tahan Tayang (Wajib)</label>
-                <select required value={holdAlasan} onChange={(e) => setHoldAlasan(e.target.value)} className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm min-h-[42px]">
+                <SearchableSelect required value={holdAlasan} onChange={(e) => setHoldAlasan(e.target.value)} className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm min-h-[42px]">
                   <option value="">Pilih alasan...</option>
                   {alasanByKat('TAHAN_TAYANG').map((a) => <option key={a.id} value={a.id}>{a.nama}</option>)}
-                </select>
+                </SearchableSelect>
               </div>
               <div>
                 <label className="block text-xs font-semibold text-slate-800 mb-1">Catatan</label>
@@ -1145,10 +1146,10 @@ export const TayangView: React.FC<TayangViewProps> = ({ data, onPatch, onNotify 
               </div>
               <div>
                 <label className="block text-xs font-semibold text-slate-800 mb-1">Alasan Perpanjangan (Wajib)</label>
-                <select required value={extendAlasan} onChange={(e) => setExtendAlasan(e.target.value)} className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm min-h-[42px]">
+                <SearchableSelect required value={extendAlasan} onChange={(e) => setExtendAlasan(e.target.value)} className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm min-h-[42px]">
                   <option value="">Pilih alasan...</option>
                   {alasanByKat('PERPANJANG').map((a) => <option key={a.id} value={a.id}>{a.nama}</option>)}
-                </select>
+                </SearchableSelect>
               </div>
               <div>
                 <label className="block text-xs font-semibold text-slate-800 mb-1">Catatan</label>
@@ -1179,10 +1180,10 @@ export const TayangView: React.FC<TayangViewProps> = ({ data, onPatch, onNotify 
               </div>
               <div>
                 <label className="block text-xs font-semibold text-slate-800 mb-1">Alasan Penghentian (Wajib)</label>
-                <select required value={stopAlasan} onChange={(e) => setStopAlasan(e.target.value)} className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm min-h-[42px]">
+                <SearchableSelect required value={stopAlasan} onChange={(e) => setStopAlasan(e.target.value)} className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm min-h-[42px]">
                   <option value="">Pilih alasan...</option>
                   {alasanByKat('STOP').map((a) => <option key={a.id} value={a.id}>{a.nama}</option>)}
-                </select>
+                </SearchableSelect>
               </div>
               <div>
                 <label className="block text-xs font-semibold text-slate-800 mb-1">Catatan</label>
@@ -1211,10 +1212,10 @@ export const TayangView: React.FC<TayangViewProps> = ({ data, onPatch, onNotify 
               </p>
               <div>
                 <label className="block text-xs font-semibold text-slate-800 mb-1">Nomor Body Pengganti</label>
-                <select required value={replaceArmadaId} onChange={(e) => setReplaceArmadaId(e.target.value)} className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm min-h-[42px]">
+                <SearchableSelect required value={replaceArmadaId} onChange={(e) => setReplaceArmadaId(e.target.value)} className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm min-h-[42px]">
                   <option value="">Pilih nomor body...</option>
                   {replacementCandidates.map((a) => <option key={a.id} value={a.id}>{a.nomor_body}</option>)}
-                </select>
+                </SearchableSelect>
               </div>
               <div className="grid grid-cols-2 gap-3">
                 <div>
@@ -1223,9 +1224,9 @@ export const TayangView: React.FC<TayangViewProps> = ({ data, onPatch, onNotify 
                 </div>
                 <div>
                   <label className="block text-xs font-semibold text-slate-800 mb-1">Depo / Pool</label>
-                  <select value={replaceDepoId} onChange={(e) => setReplaceDepoId(e.target.value)} className="w-full rounded-lg border border-slate-300 px-2.5 py-2 text-xs min-h-[40px]">
+                  <SearchableSelect value={replaceDepoId} onChange={(e) => setReplaceDepoId(e.target.value)} className="w-full rounded-lg border border-slate-300 px-2.5 py-2 text-xs min-h-[40px]">
                     {master.DepoPool.filter((d) => d.aktif).map((d) => <option key={d.id} value={d.id}>{d.nama}</option>)}
-                  </select>
+                  </SearchableSelect>
                 </div>
               </div>
               <label className="flex items-center gap-2 text-xs text-slate-700">
@@ -1234,10 +1235,10 @@ export const TayangView: React.FC<TayangViewProps> = ({ data, onPatch, onNotify 
               </label>
               <div>
                 <label className="block text-xs font-semibold text-slate-800 mb-1">Alasan Penggantian (Wajib)</label>
-                <select required value={replaceAlasan} onChange={(e) => setReplaceAlasan(e.target.value)} className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm min-h-[42px]">
+                <SearchableSelect required value={replaceAlasan} onChange={(e) => setReplaceAlasan(e.target.value)} className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm min-h-[42px]">
                   <option value="">Pilih alasan...</option>
                   {alasanByKat('GANTI_BUS').map((a) => <option key={a.id} value={a.id}>{a.nama}</option>)}
-                </select>
+                </SearchableSelect>
               </div>
               <div>
                 <label className="block text-xs font-semibold text-slate-800 mb-1">Catatan</label>

@@ -18,6 +18,7 @@ import { formatTanggalID } from '../../lib/utils';
 import { BodyNumberPicker } from './BodyNumberPicker';
 import { OrderImportModal, type OrderImportResult } from './OrderImportModal';
 import { OrderWizardModal } from './OrderWizardModal';
+import { SearchableSelect } from '../SearchableSelect';
 
 interface OrderViewProps {
   data: BootstrapData;
@@ -422,7 +423,7 @@ export const OrderView: React.FC<OrderViewProps> = ({
                 </div>
                 <div>
                   <label className="block text-sm font-medium text-slate-800 mb-1">Depo / Pool</label>
-                  <select
+                  <SearchableSelect
                     required
                     value={schedDepo}
                     onChange={(e) => setSchedDepo(e.target.value)}
@@ -431,11 +432,11 @@ export const OrderView: React.FC<OrderViewProps> = ({
                     {master.DepoPool.filter((d) => d.aktif).map((d) => (
                       <option key={d.id} value={d.id}>{d.nama}</option>
                     ))}
-                  </select>
+                  </SearchableSelect>
                 </div>
                 <div>
                   <label className="block text-sm font-medium text-slate-800 mb-1">Penugasan Petugas</label>
-                  <select
+                  <SearchableSelect
                     value={schedPetugas}
                     onChange={(e) => setSchedPetugas(e.target.value)}
                     className="w-full rounded-lg border border-slate-300 px-3.5 py-2 text-sm min-h-[42px]"
@@ -446,7 +447,7 @@ export const OrderView: React.FC<OrderViewProps> = ({
                         Khusus: {p.nama} ({p.username})
                       </option>
                     ))}
-                  </select>
+                  </SearchableSelect>
                   <p className="mt-1 text-xs text-slate-500">
                     Biarkan &ldquo;Semua Petugas&rdquo; agar tugas dapat diambil oleh petugas mana saja di lapangan.
                   </p>
