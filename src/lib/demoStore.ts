@@ -322,8 +322,14 @@ export async function demoDispatch<T>(
 
     const prefix = state.setelan.find((s) => s.kunci === 'prefix_order')?.nilai || 'BRD';
     const year = tanggalOrder.slice(0, 4) || String(new Date().getFullYear());
-    const seq = state.orders.filter((o) => o.no_order.startsWith(`${prefix}-${year}-`)).length + 1;
-    const noOrder = `${prefix}-${year}-${String(seq).padStart(4, '0')}`;
+    const tag = `${prefix}-${year}-`;
+    const maxSeq = state.orders.reduce((max, o) => {
+      const no = String(o.no_order || '').toUpperCase();
+      if (!no.startsWith(tag.toUpperCase())) return max;
+      const n = parseInt(no.slice(tag.length), 10);
+      return !isNaN(n) && n > max ? n : max;
+    }, 0);
+    const noOrder = `${tag}${String(maxSeq + 1).padStart(4, '0')}`;
     const now = new Date().toISOString();
 
     const order: OrderRecord = {
@@ -889,6 +895,9 @@ export async function demoDispatch<T>(
     const tglMulaiOverride = String(payload.tanggal_mulai_tayang || '').trim();
     const ba = state.beritaAcara.find((b) => b.id === baId && b.aktif);
     if (!ba) return { ok: false, data: null, error: 'Berita Acara tidak ditemukan.' };
+    if (ba.status === 'DISETUJUI') {
+      return { ok: false, data: null, error: 'Berita Acara ini sudah disetujui sebelumnya.' };
+    }
     const target = state.tugas.find((t) => t.id === ba.tugas_id && t.aktif);
     if (!target) return { ok: false, data: null, error: 'Tugas terkait tidak ditemukan.' };
 
@@ -919,6 +928,22 @@ export async function demoDispatch<T>(
       }
     }
 
+    let updatedOrder: OrderRecord | null = null;
+    if (target.jenis === 'PELEPASAN' && updatedUnits.length > 0) {
+      const bo = state.barisOrders.find((b) => b.id === target.baris_order_id);
+      const ord = bo ? state.orders.find((o) => o.id === bo.order_id) : undefined;
+      if (ord && ord.status !== 'SELESAI') {
+        const ordBoIds = new Set(state.barisOrders.filter((b) => b.aktif && b.order_id === ord.id).map((b) => b.id));
+        const ordUnits = state.unitMedia.filter((u) => u.aktif && ordBoIds.has(u.baris_order_id));
+        if (ordUnits.length > 0 && ordUnits.every((u) => u.status === 'DILEPAS' || u.status === 'DIGANTI')) {
+          ord.status = 'SELESAI';
+          ord.updated_at = now;
+          updatedOrder = clone(ord);
+          pushAudit(state, user.username, 'Order', ord.id, 'AUTO_SELESAI', 'BERJALAN', 'SELESAI', 'Seluruh unit media pada order telah dilepas/diganti');
+        }
+      }
+    }
+
     pushAudit(
       state,
       user.username,
@@ -931,7 +956,7 @@ export async function demoDispatch<T>(
     );
     return {
       ok: true,
-      data: { beritaAcara: clone(ba), tugas: clone(target), unitMedia: clone(updatedUnits) } as T,
+      data: { beritaAcara: clone(ba), tugas: clone(target), unitMedia: clone(updatedUnits), order: updatedOrder } as T,
       error: null,
     };
   }
@@ -2112,7 +2137,8 @@ export async function demoDispatch<T>(
         (t) => t.aktif && t.unit_media_id === um.id && t.status === 'TERVERIFIKASI'
       ).length;
       const target = um.target_tayang || bo.target_tayang;
-      if ((target && verifiedCount >= target) || (bo.tanggal_akhir && today > bo.tanggal_akhir)) {
+      const effectiveEnd = um.tanggal_akhir_hitung || bo.tanggal_akhir;
+      if ((target && verifiedCount >= target) || (effectiveEnd && today > effectiveEnd)) {
         um.status = 'MENUNGGU_KEPUTUSAN';
         um.updated_at = now;
       }
@@ -2177,7 +2203,8 @@ export async function demoDispatch<T>(
         (t) => t.aktif && t.unit_media_id === um.id && t.status === 'TERVERIFIKASI'
       ).length;
       const target = um.target_tayang || bo?.target_tayang || null;
-      if ((target && verifiedCount >= target) || (bo?.tanggal_akhir && today > bo.tanggal_akhir)) {
+      const effectiveEnd = um.tanggal_akhir_hitung || bo?.tanggal_akhir || '';
+      if ((target && verifiedCount >= target) || (effectiveEnd && today > effectiveEnd)) {
         um.status = 'MENUNGGU_KEPUTUSAN';
         um.updated_at = now;
         updatedUnits.push(um);

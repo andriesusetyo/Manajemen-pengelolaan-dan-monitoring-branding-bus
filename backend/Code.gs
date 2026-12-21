@@ -686,11 +686,13 @@ function handleBootstrap(user) {
   for (var k = 0; k < visibleTugas.length; k++) visibleIds[visibleTugas[k].id] = true;
 
   var allUsers = readSheet('Pengguna');
-  var petugasList = allUsers
-    .filter(function (u) { return toBool(u.aktif) && (u.peran === 'PETUGAS' || u.peran === 'ADMIN'); })
-    .map(function (u) {
-      return { id: u.id, nama: u.nama, username: u.username, nik: u.nik, bidang: u.bidang };
-    });
+  var petugasList = user.peran === 'PETUGAS'
+    ? [{ id: user.id, nama: user.nama, username: user.username, nik: user.nik, bidang: user.bidang }]
+    : allUsers
+        .filter(function (u) { return toBool(u.aktif) && (u.peran === 'PETUGAS' || u.peran === 'ADMIN'); })
+        .map(function (u) {
+          return { id: u.id, nama: u.nama, username: u.username, nik: u.nik, bidang: u.bidang };
+        });
 
   var unggahanAll = readSheet('UnggahanTayang');
   var unggahanAktif = unggahanAll.filter(function (u) { return toBool(u.aktif); });
@@ -703,7 +705,16 @@ function handleBootstrap(user) {
   var isFieldOnly = user.peran === 'PETUGAS';
   var hasLegacyRaw = isFieldOnly ? false : hasLegacyRawDataRows();
 
-  var barisOrders = readSheet('BarisOrder').map(function (b) {
+  var visibleBarisIdSet = {};
+  var visibleArmadaIdSet = {};
+  if (isFieldOnly) {
+    for (var vt = 0; vt < visibleTugas.length; vt++) {
+      if (visibleTugas[vt].baris_order_id) visibleBarisIdSet[visibleTugas[vt].baris_order_id] = true;
+      if (visibleTugas[vt].armada_id) visibleArmadaIdSet[visibleTugas[vt].armada_id] = true;
+    }
+  }
+
+  var allBarisOrders = readSheet('BarisOrder').map(function (b) {
     var copy = {};
     var keys = Object.keys(b);
     for (var idx = 0; idx < keys.length; idx++) copy[keys[idx]] = b[keys[idx]];
@@ -714,13 +725,53 @@ function handleBootstrap(user) {
         copy.media_ids = copy.media_ids ? copy.media_ids.split(',').map(function (s) { return s.trim(); }) : [];
       }
     }
-    if (copy.target_tayang === '' || copy.target_tayang === undefined) {
-      copy.target_tayang = null;
-    } else {
-      copy.target_tayang = Number(copy.target_tayang);
-    }
+    copy.target_tayang = normalizeTargetTayang(copy.target_tayang);
     return copy;
   });
+
+  var barisOrders = isFieldOnly
+    ? allBarisOrders.filter(function (b) { return !!visibleBarisIdSet[b.id]; })
+    : allBarisOrders;
+
+  var visibleOrderIdSet = {};
+  if (isFieldOnly) {
+    for (var vb = 0; vb < barisOrders.length; vb++) {
+      if (barisOrders[vb].order_id) visibleOrderIdSet[barisOrders[vb].order_id] = true;
+    }
+  }
+
+  var allOrders = readSheet('Order');
+  var orders = isFieldOnly
+    ? allOrders.filter(function (o) { return !!visibleOrderIdSet[o.id]; })
+    : allOrders;
+
+  var allUnitMedia = readSheet('UnitMedia').map(function (u) {
+    var uCopy = {};
+    var uKeys = Object.keys(u);
+    for (var ui = 0; ui < uKeys.length; ui++) uCopy[uKeys[ui]] = u[uKeys[ui]];
+    uCopy.target_tayang = normalizeTargetTayang(uCopy.target_tayang);
+    return uCopy;
+  });
+  var unitMedia = isFieldOnly
+    ? allUnitMedia.filter(function (u) { return !!visibleBarisIdSet[u.baris_order_id] && !!visibleArmadaIdSet[u.armada_id]; })
+    : allUnitMedia;
+
+  if (isFieldOnly) {
+    var visibleAgencyIdSet = {};
+    for (var vo = 0; vo < orders.length; vo++) {
+      if (orders[vo].agency_id) visibleAgencyIdSet[orders[vo].agency_id] = true;
+    }
+    master.Agency = (master.Agency || [])
+      .filter(function (a) { return !!visibleAgencyIdSet[a.id]; })
+      .map(function (a) {
+        return {
+          id: a.id, created_at: a.created_at, updated_at: a.updated_at,
+          created_by: a.created_by, aktif: a.aktif,
+          nama: a.nama, pic: a.pic, telepon: '', alamat: ''
+        };
+      });
+    master.Sales = [];
+  }
 
   var fotoRows = readSheet('Foto').filter(function (f) { return toBool(f.aktif) && visibleIds[f.tugas_id]; });
   var baRows = readSheet('BeritaAcara')
@@ -737,10 +788,14 @@ function handleBootstrap(user) {
   var data = {
     user: sanitizeUser(user),
     master: master,
-    setelan: readSheet('Setelan'),
-    orders: readSheet('Order'),
+    setelan: isFieldOnly
+      ? readSheet('Setelan').filter(function (s) {
+          return ['nama_aplikasi', 'maks_foto_kb', 'prefix_order'].indexOf(String(s.kunci || '')) !== -1;
+        })
+      : readSheet('Setelan'),
+    orders: orders,
     barisOrders: barisOrders,
-    unitMedia: readSheet('UnitMedia'),
+    unitMedia: unitMedia,
     tugas: visibleTugas,
     riwayatJadwal: readSheet('RiwayatJadwal').filter(function (r) { return visibleIds[r.tugas_id]; }),
     kunjunganGagal: readSheet('KunjunganGagal').filter(function (g) { return visibleIds[g.tugas_id]; }),
@@ -755,7 +810,7 @@ function handleBootstrap(user) {
     keputusanStop: isFieldOnly ? [] : readSheet('KeputusanStop').filter(function (k) { return toBool(k.aktif); }),
     penggantian: isFieldOnly ? [] : readSheet('Penggantian').filter(function (g) { return toBool(g.aktif); }),
     petugasList: petugasList,
-    lastUploadDate: lastUploadDate
+    lastUploadDate: isFieldOnly ? '' : lastUploadDate
   };
   if (user.peran === 'ADMIN') {
     data.pengguna = allUsers.map(sanitizeUser);
@@ -800,8 +855,7 @@ function handleCreateOrder(user, payload) {
     var prefix = getSetelanValue('prefix_order') || 'BRD';
     var year = tanggalOrder.slice(0, 4);
     var orders = readSheetRaw('Order');
-    var seq = orders.filter(function (o) { return String(o.no_order || '').indexOf(prefix + '-' + year + '-') === 0; }).length + 1;
-    var noOrder = prefix + '-' + year + '-' + ('0000' + seq).slice(-4);
+    var noOrder = nextOrderNumber(orders, prefix, year);
 
     var orderRec = buildBaseRecord(user.username, now, {
       no_order: noOrder,
@@ -1242,6 +1296,9 @@ function handleSubmitBeritaAcara(user, payload) {
         break;
       }
     }
+    if (existing && existing.status === 'DISETUJUI') {
+      return { ok: false, data: null, error: 'Berita Acara ini sudah disetujui dan terkunci. Tidak dapat dikirim ulang.' };
+    }
 
     var fields = {
       tugas_id: tugasId,
@@ -1325,11 +1382,14 @@ function handleApproveBeritaAcara(user, payload) {
   return withScriptLock(function () {
     var ba = getRowById('BeritaAcara', baId);
     if (!ba) return { ok: false, data: null, error: 'Berita Acara tidak ditemukan.' };
+    if (ba.status === 'DISETUJUI') {
+      return { ok: false, data: null, error: 'Berita Acara ini sudah disetujui sebelumnya.' };
+    }
     var target = getRowById('Tugas', ba.tugas_id);
     if (!target) return { ok: false, data: null, error: 'Tugas terkait tidak ditemukan.' };
 
     var now = nowIso();
-    var mulaiTayang = tglMulaiOverride || String(ba.tanggal || now.slice(0, 10));
+    var mulaiTayang = tglMulaiOverride || String(ba.tanggal || todayWIB());
     updateRowById('BeritaAcara', baId, {
       status: 'DISETUJUI',
       alasan_penolakan: '',
@@ -1341,32 +1401,37 @@ function handleApproveBeritaAcara(user, payload) {
 
     var allUnits = readSheetRaw('UnitMedia');
     var updatedUnits = [];
+    var unitsChanged = false;
     for (var i = 0; i < allUnits.length; i++) {
       var um = allUnits[i];
       if (!toBool(um.aktif) || um.baris_order_id !== target.baris_order_id || um.armada_id !== target.armada_id) continue;
       if (target.jenis === 'PEMASANGAN' && ['DIJADWALKAN_PASANG', 'MENUNGGU_PERSETUJUAN'].indexOf(um.status) !== -1) {
-        updateRowById('UnitMedia', um.id, {
-          status: 'AKTIF',
-          status_nobody: 'TERKONFIRMASI',
-          tanggal_mulai_tayang: mulaiTayang,
-          updated_at: now
-        });
         um.status = 'AKTIF';
         um.status_nobody = 'TERKONFIRMASI';
         um.tanggal_mulai_tayang = mulaiTayang;
         um.updated_at = now;
         updatedUnits.push(um);
+        unitsChanged = true;
       } else if (target.jenis === 'PELEPASAN' && um.status === 'DIJADWALKAN_LEPAS') {
-        updateRowById('UnitMedia', um.id, { status: 'DILEPAS', updated_at: now });
         um.status = 'DILEPAS';
         um.updated_at = now;
         updatedUnits.push(um);
+        unitsChanged = true;
       }
+    }
+    if (unitsChanged) {
+      writeAllRows('UnitMedia', allUnits);
+    }
+
+    // Jika seluruh unit aktif pada Order ini sudah DILEPAS/DIGANTI, tutup status Order ke SELESAI
+    var updatedOrder = null;
+    if (target.jenis === 'PELEPASAN' && unitsChanged) {
+      updatedOrder = syncOrderCompletionIfDone(target.baris_order_id, allUnits, now, user.username);
     }
 
     invalidateEntityCache('BeritaAcara');
     invalidateEntityCache('Tugas');
-    invalidateEntityCache('UnitMedia');
+    if (unitsChanged) invalidateEntityCache('UnitMedia');
     writeAudit(user.username, 'BeritaAcara', baId, 'APPROVE', 'BA_DIKIRIM', 'DISETUJUI (' + updatedUnits.length + ' UnitMedia)', 'Mulai tayang: ' + mulaiTayang);
 
     var refreshedBa = getRowById('BeritaAcara', baId);
@@ -1374,7 +1439,12 @@ function handleApproveBeritaAcara(user, payload) {
     refreshedBa.checklist_note = safeParseJsonArray(refreshedBa.checklist_note);
     return {
       ok: true,
-      data: { beritaAcara: refreshedBa, tugas: getRowById('Tugas', target.id), unitMedia: updatedUnits },
+      data: {
+        beritaAcara: refreshedBa,
+        tugas: getRowById('Tugas', target.id),
+        unitMedia: updatedUnits,
+        order: updatedOrder
+      },
       error: null
     };
   });
@@ -1419,6 +1489,9 @@ function handleListMaster(user, payload) {
   var entity = String(payload.entity || '');
   if (MASTER_ENTITIES.indexOf(entity) === -1) {
     return { ok: false, data: null, error: 'Entitas tidak valid: ' + entity };
+  }
+  if (user.peran === 'PETUGAS' && ['Agency', 'Sales'].indexOf(entity) !== -1) {
+    requireRoles(user, ['ADMIN', 'KOORDINATOR']);
   }
   var rows = readSheet(entity);
   var page = Number(payload.page || 0);
@@ -1473,6 +1546,57 @@ function handleSaveMaster(user, payload) {
       item.jumlah = Number(item.jumlah || 0);
       if (!item.rute_id || !item.jenis_bus_id || isNaN(item.jumlah) || item.jumlah < 0) {
         return { ok: false, data: null, error: 'Rute, Jenis Bus, dan jumlah valid wajib diisi.' };
+      }
+    } else if (entity === 'JenisBus') {
+      item.label = String(item.label || '').trim();
+      if (!item.label || !item.tipe_bus_id || !item.operator_id) {
+        return { ok: false, data: null, error: 'Label Jenis Bus, Tipe Bus, dan Operator wajib diisi.' };
+      }
+      var dupJenis = rows.some(function (r) {
+        return r.id !== item.id &&
+          String(r.label || '').trim().toLowerCase() === item.label.toLowerCase() &&
+          String(r.tipe_bus_id || '') === String(item.tipe_bus_id) &&
+          String(r.operator_id || '') === String(item.operator_id);
+      });
+      if (dupJenis) {
+        return { ok: false, data: null, error: 'Kombinasi Jenis Bus "' + item.label + '" sudah terdaftar.' };
+      }
+    } else if (entity === 'Operator' || entity === 'TipeBus' || entity === 'Agency') {
+      item.nama = String(item.nama || '').trim();
+      if (!item.nama) {
+        return { ok: false, data: null, error: 'Nama ' + entity + ' wajib diisi.' };
+      }
+      var dupNama = rows.some(function (r) {
+        return r.id !== item.id && String(r.nama || '').trim().toLowerCase() === item.nama.toLowerCase();
+      });
+      if (dupNama) {
+        return { ok: false, data: null, error: entity + ' "' + item.nama + '" sudah terdaftar.' };
+      }
+    } else if (entity === 'Sales') {
+      item.nama = String(item.nama || '').trim();
+      item.nik = String(item.nik || '').trim();
+      if (!item.nama) {
+        return { ok: false, data: null, error: 'Nama Sales wajib diisi.' };
+      }
+      if (item.nik) {
+        var dupNik = rows.some(function (r) {
+          return r.id !== item.id && String(r.nik || '').trim().toLowerCase() === item.nik.toLowerCase();
+        });
+        if (dupNik) {
+          return { ok: false, data: null, error: 'NIK Sales "' + item.nik + '" sudah terdaftar.' };
+        }
+      }
+    } else if (entity === 'Media') {
+      item.nama = String(item.nama || '').trim();
+      item.kategori = String(item.kategori || '').trim();
+      if (!item.nama || !item.kategori) {
+        return { ok: false, data: null, error: 'Nama dan kategori media wajib diisi.' };
+      }
+      var dupMedia = rows.some(function (r) {
+        return r.id !== item.id && String(r.nama || '').trim().toLowerCase() === item.nama.toLowerCase();
+      });
+      if (dupMedia) {
+        return { ok: false, data: null, error: 'Media "' + item.nama + '" sudah terdaftar.' };
       }
     } else if (entity === 'ChecklistNote') {
       item.urutan = Number(item.urutan || rows.length + 1);
@@ -1540,6 +1664,20 @@ function handleDeleteMasterPermanent(user, payload) {
         ok: false,
         data: null,
         error: 'Data tidak dapat dihapus permanen karena sudah digunakan pada tabel ' + refs[i].sheet + '. Gunakan nonaktifkan.'
+      };
+    }
+  }
+  if (entity === 'Media') {
+    var boRows = readSheetRaw('BarisOrder');
+    var usedInBo = boRows.some(function (b) {
+      var ids = safeParseJsonArray(b.media_ids);
+      return ids.indexOf(id) !== -1;
+    });
+    if (usedInBo) {
+      return {
+        ok: false,
+        data: null,
+        error: 'Media tidak dapat dihapus permanen karena sudah digunakan pada tabel BarisOrder. Gunakan nonaktifkan.'
       };
     }
   }
@@ -1691,6 +1829,7 @@ function handleImportOrdersBatch(user, payload) {
     var rutes = readSheetRaw('Rute');
     var tipeList = readSheetRaw('TipeBus');
     var jenisList = readSheetRaw('JenisBus');
+    var operatorList = readSheetRaw('Operator');
     var armadaList = readSheetRaw('Armada');
     var mediaList = readSheetRaw('Media');
     var orders = readSheetRaw('Order');
@@ -1796,8 +1935,8 @@ function handleImportOrdersBatch(user, payload) {
       }
       if (found) return found;
       if (!autoCreateMaster || !tipeBusId) return null;
-      var ops = readSheetRaw('Operator');
-      var opId = ops.length > 0 ? ops[0].id : '';
+      var activeOp = operatorList.find(function (o) { return toBool(o.aktif); });
+      var opId = activeOp ? activeOp.id : (operatorList.length > 0 ? operatorList[0].id : '');
       var rec = buildBaseRecord(user.username, now, {
         label: clean || 'JENIS-' + tipeBusId.slice(0, 6),
         tipe_bus_id: tipeBusId,
@@ -1903,7 +2042,7 @@ function handleImportOrdersBatch(user, payload) {
       var polaHari = String(r.pola_hari || '').toUpperCase().indexOf('KERJA') !== -1 ? 'HARI_KERJA' : 'SETIAP_HARI';
       var catatan = String(r.catatan || '').trim();
 
-      if (!brand || !agencyNama || !kodeRute || !tipeNama || !mediaRaw || !nomorBody || !tglAwal || !tglAkhir) {
+      if (!brand || !agencyNama || !kodeRute || !tipeNama || !mediaRaw || !nomorBody || !tglAwal || !tglAkhir || tglAkhir < tglAwal) {
         skipped++;
         continue;
       }
@@ -1927,8 +2066,7 @@ function handleImportOrdersBatch(user, payload) {
 
       if (!noOrder) {
         var yr = tglOrder.slice(0, 4) || now.slice(0, 4);
-        var autoSeq = orders.filter(function (o) { return String(o.no_order || '').indexOf(prefix + '-' + yr + '-') === 0; }).length + 1;
-        noOrder = prefix + '-' + yr + '-' + ('0000' + autoSeq).slice(-4);
+        noOrder = nextOrderNumber(orders, prefix, yr);
       }
 
       var orderRec = orderByNo[noOrder];
@@ -2009,7 +2147,7 @@ function handleImportOrdersBatch(user, payload) {
         orderGroupCounts[boRec.id][arm.id] = true;
         addedForBus = true;
       }
-      if (!addedForBus && !orderGroupCounts[boRec.id][arm.id]) skipped++;
+      if (!addedForBus) skipped++;
     }
 
     // Perbarui jumlah_unit aktual pada BarisOrder yang tersentuh
@@ -2548,6 +2686,61 @@ function getSetelanValue(kunci) {
   return '';
 }
 
+function todayWIB() {
+  return Utilities.formatDate(new Date(), 'Asia/Jakarta', 'yyyy-MM-dd');
+}
+
+function normalizeTargetTayang(val) {
+  if (val === '' || val === null || val === undefined) return null;
+  var n = Number(val);
+  return isNaN(n) ? null : n;
+}
+
+function nextOrderNumber(orders, prefix, year) {
+  var tag = prefix + '-' + year + '-';
+  var maxSeq = 0;
+  for (var i = 0; i < orders.length; i++) {
+    var no = String(orders[i].no_order || '').trim().toUpperCase();
+    if (no.indexOf(tag.toUpperCase()) === 0) {
+      var suffix = no.slice(tag.length);
+      var num = parseInt(suffix, 10);
+      if (!isNaN(num) && num > maxSeq) maxSeq = num;
+    }
+  }
+  return tag + ('0000' + (maxSeq + 1)).slice(-4);
+}
+
+function syncOrderCompletionIfDone(barisOrderId, allUnits, now, username) {
+  var bo = getRowById('BarisOrder', barisOrderId);
+  if (!bo || !bo.order_id) return null;
+  var ord = getRowById('Order', bo.order_id);
+  if (!ord || ord.status === 'SELESAI') return null;
+
+  var allBos = readSheetRaw('BarisOrder');
+  var orderBarisIds = {};
+  for (var i = 0; i < allBos.length; i++) {
+    if (toBool(allBos[i].aktif) && allBos[i].order_id === ord.id) {
+      orderBarisIds[allBos[i].id] = true;
+    }
+  }
+
+  var orderUnits = allUnits.filter(function (u) {
+    return toBool(u.aktif) && !!orderBarisIds[u.baris_order_id];
+  });
+  if (orderUnits.length === 0) return null;
+
+  var hasRemaining = orderUnits.some(function (u) {
+    return u.status !== 'DILEPAS' && u.status !== 'DIGANTI';
+  });
+  if (!hasRemaining) {
+    updateRowById('Order', ord.id, { status: 'SELESAI', updated_at: now });
+    invalidateEntityCache('Order');
+    writeAudit(username, 'Order', ord.id, 'AUTO_SELESAI', 'BERJALAN', 'SELESAI', 'Seluruh unit media pada order telah dilepas/diganti');
+    return getRowById('Order', ord.id);
+  }
+  return null;
+}
+
 function setSetelanValue(kunci, nilai) {
   var rows = readSheetRaw('Setelan');
   for (var i = 0; i < rows.length; i++) {
@@ -2962,7 +3155,7 @@ function handleSaveTayangHasilBatch(user, payload) {
     var results = payload.results || [];
     var logs = payload.logs || [];
     var now = nowIso();
-    var today = now.slice(0, 10);
+    var today = todayWIB();
 
     var logInserts = [];
     for (var li = 0; li < logs.length; li++) {
@@ -2979,10 +3172,11 @@ function handleSaveTayangHasilBatch(user, payload) {
     }
     if (logInserts.length > 0) appendRows('UnggahanTayang', logInserts);
 
-    var existingRows = readSheet('TayangHarian').filter(function (t) { return toBool(t.aktif); });
+    var rawTayang = readSheetRaw('TayangHarian');
     var existingMap = {};
-    for (var ei = 0; ei < existingRows.length; ei++) {
-      var er = existingRows[ei];
+    for (var ei = 0; ei < rawTayang.length; ei++) {
+      var er = rawTayang[ei];
+      if (!toBool(er.aktif)) continue;
       existingMap[er.unit_media_id + '|' + String(er.tanggal).slice(0, 10)] = er;
     }
 
@@ -3011,7 +3205,6 @@ function handleSaveTayangHasilBatch(user, payload) {
         ex.rute_lain = String(src.rute_lain || '').trim();
         ex.anomali = String(src.anomali || 'TIDAK_MUNCUL').toUpperCase();
         ex.updated_at = now;
-        updateRowById('TayangHarian', ex.id, ex);
         updatedCount++;
       } else {
         var newRec = buildBaseRecord(user.username, now, {
@@ -3032,10 +3225,14 @@ function handleSaveTayangHasilBatch(user, payload) {
         existingMap[key] = newRec;
       }
     }
-    if (toInsert.length > 0) appendRows('TayangHarian', toInsert);
+    var combinedTayang = rawTayang.concat(toInsert);
+    if (updatedCount > 0) {
+      writeAllRows('TayangHarian', combinedTayang);
+    } else if (toInsert.length > 0) {
+      appendRows('TayangHarian', toInsert);
+    }
 
-    // Evaluasi status unit -> MENUNGGU_KEPUTUSAN bila target terpenuhi atau lewat tanggal akhir
-    var allTayang = readSheet('TayangHarian').filter(function (t) { return toBool(t.aktif); });
+    var allTayang = combinedTayang.filter(function (t) { return toBool(t.aktif); });
     var verifiedByUnit = {};
     for (var vi = 0; vi < allTayang.length; vi++) {
       if (allTayang[vi].status === 'TERVERIFIKASI') {
@@ -3043,23 +3240,26 @@ function handleSaveTayangHasilBatch(user, payload) {
         verifiedByUnit[uKey] = (verifiedByUnit[uKey] || 0) + 1;
       }
     }
-    var bos = readSheet('BarisOrder');
+    var bos = readSheetRaw('BarisOrder');
     var boMap = {};
     for (var bi = 0; bi < bos.length; bi++) boMap[bos[bi].id] = bos[bi];
-    var units = readSheet('UnitMedia').filter(function (u) { return toBool(u.aktif); });
+    var rawUnits = readSheetRaw('UnitMedia');
     var unitChanged = false;
-    for (var ui = 0; ui < units.length; ui++) {
-      var um = units[ui];
-      if (!touchedUnitIds[um.id] || um.status !== 'AKTIF') continue;
+    for (var ui = 0; ui < rawUnits.length; ui++) {
+      var um = rawUnits[ui];
+      if (!toBool(um.aktif) || !touchedUnitIds[um.id] || um.status !== 'AKTIF') continue;
       var bo = boMap[um.baris_order_id];
       if (!bo) continue;
       var target = Number(um.target_tayang || bo.target_tayang || 0);
       var vCount = verifiedByUnit[um.id] || 0;
-      if ((target > 0 && vCount >= target) || (bo.tanggal_akhir && today > String(bo.tanggal_akhir).slice(0, 10))) {
-        updateRowById('UnitMedia', um.id, { status: 'MENUNGGU_KEPUTUSAN', updated_at: now });
+      var effectiveEnd = String(um.tanggal_akhir_hitung || bo.tanggal_akhir || '').slice(0, 10);
+      if ((target > 0 && vCount >= target) || (effectiveEnd && today > effectiveEnd)) {
+        um.status = 'MENUNGGU_KEPUTUSAN';
+        um.updated_at = now;
         unitChanged = true;
       }
     }
+    if (unitChanged) writeAllRows('UnitMedia', rawUnits);
 
     invalidateEntityCache('UnggahanTayang');
     invalidateEntityCache('TayangHarian');
@@ -3074,7 +3274,7 @@ function handleSaveTayangHasilBatch(user, payload) {
         skippedLocked: skippedLocked,
         unggahanTayang: readSheet('UnggahanTayang').filter(function (u) { return toBool(u.aktif); }),
         tayangHarian: allTayang,
-        unitMedia: readSheet('UnitMedia').filter(function (u) { return toBool(u.aktif); })
+        unitMedia: rawUnits.filter(function (u) { return toBool(u.aktif); })
       },
       error: null
     };
@@ -3092,10 +3292,13 @@ function handleVerifyTayangBatch(user, payload) {
     var idMap = {};
     for (var i = 0; i < ids.length; i++) idMap[ids[i]] = true;
     var now = nowIso();
-    var rows = readSheet('TayangHarian').filter(function (t) { return toBool(t.aktif); });
+    var today = todayWIB();
+    var rawRows = readSheetRaw('TayangHarian');
     var updated = [];
-    for (var r = 0; r < rows.length; r++) {
-      var row = rows[r];
+    var touchedUnitIds = {};
+    for (var r = 0; r < rawRows.length; r++) {
+      var row = rawRows[r];
+      if (!toBool(row.aktif)) continue;
       var match = mode === 'ALL_NORMAL'
         ? (row.status === 'DRAFT' && row.anomali === 'NORMAL')
         : (!!idMap[row.id] && row.status !== 'TERVERIFIKASI');
@@ -3104,13 +3307,48 @@ function handleVerifyTayangBatch(user, payload) {
         row.diverifikasi_oleh = user.nama;
         row.tanggal_verifikasi = now;
         row.updated_at = now;
-        updateRowById('TayangHarian', row.id, row);
         updated.push(row);
+        touchedUnitIds[row.unit_media_id] = true;
       }
     }
+    if (updated.length > 0) writeAllRows('TayangHarian', rawRows);
+
+    // Evaluasi status unit -> MENUNGGU_KEPUTUSAN bila target terpenuhi atau melewati tanggal akhir
+    var updatedUnits = [];
+    if (updated.length > 0) {
+      var verifiedByUnit = {};
+      for (var vi = 0; vi < rawRows.length; vi++) {
+        if (toBool(rawRows[vi].aktif) && rawRows[vi].status === 'TERVERIFIKASI') {
+          verifiedByUnit[rawRows[vi].unit_media_id] = (verifiedByUnit[rawRows[vi].unit_media_id] || 0) + 1;
+        }
+      }
+      var bos = readSheetRaw('BarisOrder');
+      var boMap = {};
+      for (var bi = 0; bi < bos.length; bi++) boMap[bos[bi].id] = bos[bi];
+      var rawUnits = readSheetRaw('UnitMedia');
+      for (var ui = 0; ui < rawUnits.length; ui++) {
+        var um = rawUnits[ui];
+        if (!toBool(um.aktif) || !touchedUnitIds[um.id] || um.status !== 'AKTIF') continue;
+        var bo = boMap[um.baris_order_id];
+        if (!bo) continue;
+        var target = Number(um.target_tayang || bo.target_tayang || 0);
+        var vCount = verifiedByUnit[um.id] || 0;
+        var effectiveEnd = String(um.tanggal_akhir_hitung || bo.tanggal_akhir || '').slice(0, 10);
+        if ((target > 0 && vCount >= target) || (effectiveEnd && today > effectiveEnd)) {
+          um.status = 'MENUNGGU_KEPUTUSAN';
+          um.updated_at = now;
+          updatedUnits.push(um);
+        }
+      }
+      if (updatedUnits.length > 0) {
+        writeAllRows('UnitMedia', rawUnits);
+        invalidateEntityCache('UnitMedia');
+      }
+    }
+
     invalidateEntityCache('TayangHarian');
     writeAudit(user.username, 'TayangHarian', 'BATCH', 'VERIFY', '', updated.length + ' baris diverifikasi', mode === 'ALL_NORMAL' ? 'Setujui semua normal' : 'Verifikasi tayang');
-    return { ok: true, data: { updated: updated, unitMedia: [] }, error: null };
+    return { ok: true, data: { updated: updated, unitMedia: updatedUnits }, error: null };
   } finally {
     lock.releaseLock();
   }
@@ -3180,7 +3418,8 @@ function handleExtendUnitMedia(user, payload) {
     for (var i = 0; i < units.length; i++) { if (units[i].id === umId) { um = units[i]; break; } }
     if (!um) throw new Error('UnitMedia tidak ditemukan.');
     var now = nowIso();
-    var targetLama = Number(um.target_tayang || 0);
+    var bo = getRowById('BarisOrder', um.baris_order_id);
+    var targetLama = Number(um.target_tayang || (bo ? bo.target_tayang : 0) || 0);
     var targetBaru = targetLama + tambahan;
     um.target_tayang = targetBaru;
     if (um.status === 'MENUNGGU_KEPUTUSAN') um.status = 'AKTIF';
@@ -3256,12 +3495,31 @@ function handleReplaceActiveUnitMedia(user, payload) {
     var umLama = null;
     for (var i = 0; i < units.length; i++) { if (units[i].id === umId) { umLama = units[i]; break; } }
     if (!umLama) throw new Error('UnitMedia lama tidak ditemukan.');
+    if (['AKTIF', 'MENUNGGU_KEPUTUSAN'].indexOf(umLama.status) === -1) {
+      throw new Error('Hanya unit berstatus AKTIF atau MENUNGGU_KEPUTUSAN yang dapat diganti melalui fitur ini.');
+    }
     if (!newArmadaId || newArmadaId === umLama.armada_id) throw new Error('Pilih nomor body pengganti yang berbeda.');
 
+    // Cek bentrok media eksklusif pada nomor body pengganti
+    var mediaRow = getRowById('Media', umLama.media_id);
+    if (mediaRow && toBool(mediaRow.eksklusif)) {
+      var occupiedStatuses = ['DIJADWALKAN_PASANG', 'MENUNGGU_PERSETUJUAN', 'AKTIF', 'MENUNGGU_KEPUTUSAN', 'MENUNGGU_PELEPASAN', 'DIJADWALKAN_LEPAS'];
+      var hasConflict = units.some(function (u) {
+        return toBool(u.aktif) &&
+          u.armada_id === newArmadaId &&
+          u.media_id === umLama.media_id &&
+          occupiedStatuses.indexOf(u.status) !== -1;
+      });
+      if (hasConflict) {
+        throw new Error('Nomor body pengganti sudah memakai media eksklusif "' + mediaRow.nama + '" yang masih aktif.');
+      }
+    }
+
+    var bo = getRowById('BarisOrder', umLama.baris_order_id);
     var tayangRows = readSheet('TayangHarian').filter(function (t) {
       return toBool(t.aktif) && t.unit_media_id === umLama.id && t.status === 'TERVERIFIKASI';
     });
-    var targetAwal = Number(umLama.target_tayang || 0);
+    var targetAwal = Number(umLama.target_tayang || (bo ? bo.target_tayang : 0) || 0);
     var sisa = targetAwal > 0 ? Math.max(1, targetAwal - tayangRows.length) : 0;
     var now = nowIso();
 

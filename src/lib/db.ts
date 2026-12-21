@@ -24,6 +24,7 @@ export interface UploadQueueItem {
 export interface LocalPhotoItem {
   client_id: string;
   tugas_id: string;
+  owner_id?: string;
   kategori: FotoKategori;
   sisi: string;
   waktu_ambil: string;
@@ -36,6 +37,7 @@ export interface LocalPhotoItem {
 
 export interface FieldDraft {
   tugas_id: string;
+  owner_id?: string;
   waktu_mulai: string;
   waktu_selesai: string;
   depo_pool: string;
@@ -358,10 +360,22 @@ export async function loadMasterSnapshot(expectedUserId?: string): Promise<{
 
 // ==================== DRAFT & LOCAL PHOTOS ====================
 
+function getCurrentStoredUserId(): string {
+  try {
+    const raw = localStorage.getItem('tj_branding_session_user');
+    if (!raw) return '';
+    const parsed = JSON.parse(raw) as { id?: string };
+    return parsed?.id || '';
+  } catch {
+    return '';
+  }
+}
+
 export async function saveFieldDraft(draft: FieldDraft): Promise<void> {
   try {
     const db = await getDB();
-    await db.put('fieldDrafts', draft);
+    const ownerId = draft.owner_id || getCurrentStoredUserId();
+    await db.put('fieldDrafts', ownerId ? { ...draft, owner_id: ownerId } : draft);
   } catch {
     // ignore storage errors
   }
@@ -370,7 +384,13 @@ export async function saveFieldDraft(draft: FieldDraft): Promise<void> {
 export async function loadFieldDraft(tugasId: string): Promise<FieldDraft | null> {
   try {
     const db = await getDB();
-    return (await db.get('fieldDrafts', tugasId)) || null;
+    const draft = (await db.get('fieldDrafts', tugasId)) || null;
+    if (!draft) return null;
+    const currentId = getCurrentStoredUserId();
+    if (currentId && draft.owner_id && draft.owner_id !== currentId) {
+      return null;
+    }
+    return draft;
   } catch {
     return null;
   }
@@ -388,7 +408,8 @@ export async function deleteFieldDraft(tugasId: string): Promise<void> {
 export async function saveLocalPhoto(item: LocalPhotoItem): Promise<void> {
   try {
     const db = await getDB();
-    await db.put('localPhotos', item);
+    const ownerId = item.owner_id || getCurrentStoredUserId();
+    await db.put('localPhotos', ownerId ? { ...item, owner_id: ownerId } : item);
   } catch {
     // ignore
   }
@@ -398,8 +419,13 @@ export async function getLocalPhotosByTugas(tugasId: string): Promise<LocalPhoto
   try {
     const db = await getDB();
     const all = await db.getAll('localPhotos');
+    const currentId = getCurrentStoredUserId();
     return all
-      .filter((p) => p.tugas_id === tugasId)
+      .filter((p) => {
+        if (p.tugas_id !== tugasId) return false;
+        if (currentId && p.owner_id && p.owner_id !== currentId) return false;
+        return true;
+      })
       .sort((a, b) => a.created_at.localeCompare(b.created_at));
   } catch {
     return [];

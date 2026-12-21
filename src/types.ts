@@ -420,4 +420,5 @@ export type NavSection =
   | 'antrean'
   | 'pengguna'
   | 'setelan'
-  | 'audit';
+  | 'audit'
+  | 'panduan';

@@ -1,7 +1,7 @@
 // Service worker khusus app shell saja.
 // Data API (POST / Google Apps Script / /api/*) TIDAK PERNAH di-cache oleh service worker.
 
-const CACHE_NAME = 'branding-armada-shell-v1';
+const CACHE_NAME = 'branding-armada-shell-v2';
 const APP_SHELL_ASSETS = [
   '/',
   '/index.html',

@@ -18,6 +18,7 @@ import {
   X,
   WifiOff,
   RefreshCw,
+  BookOpen,
 } from 'lucide-react';
 import { APP_META, IS_DEMO_MODE } from '../config';
 import { useOnlineStatus } from '../hooks/useOnlineStatus';
@@ -51,6 +52,7 @@ const NAV_ITEMS: NavItem[] = [
   { id: 'audit', label: 'Audit Log', shortLabel: 'Audit', subtitle: 'Jejak riwayat perubahan data dan keputusan penting secara kronologis.', group: 'Sistem', icon: History, roles: ['ADMIN', 'KOORDINATOR'] },
   { id: 'pengguna', label: 'Pengguna', shortLabel: 'Pengguna', subtitle: 'Kelola akun Admin, Koordinator, dan Petugas Lapangan beserta reset PIN keamanan.', group: 'Sistem', icon: Users, roles: ['ADMIN'] },
   { id: 'setelan', label: 'Setelan', shortLabel: 'Setelan', subtitle: 'Atur parameter operasional, koneksi backend Apps Script, dan salin kode Code.gs.', group: 'Sistem', icon: Settings, roles: ['ADMIN'] },
+  { id: 'panduan', label: 'Panduan', shortLabel: 'Panduan', subtitle: 'Manual book langkah demi langkah per proses bisnis dan role pengguna, lengkap dengan unduhan PDF.', group: 'Sistem', icon: BookOpen, roles: ['ADMIN', 'KOORDINATOR', 'PETUGAS'] },
 ];
 
 interface AppShellProps {

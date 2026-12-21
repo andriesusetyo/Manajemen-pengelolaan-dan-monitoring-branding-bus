@@ -16,6 +16,7 @@ import { AntreanView } from './components/lapangan/AntreanView';
 import { PersetujuanBAView } from './components/ba/PersetujuanBAView';
 import { TayangView, type TayangStatePatch } from './components/tayang/TayangView';
 import { LaporanView } from './components/laporan/LaporanView';
+import { PanduanView } from './components/PanduanView';
 import {
   apiCall,
   clearSession,
@@ -367,7 +368,7 @@ export default function App() {
   }, []);
 
   const handleBAUpdated = useCallback(
-    (res: { beritaAcara: BeritaAcaraRecord; tugas: Tugas; unitMedia?: UnitMedia[] }) => {
+    (res: { beritaAcara: BeritaAcaraRecord; tugas: Tugas; unitMedia?: UnitMedia[]; order?: OrderRecord | null }) => {
       setBootstrap((prev) => {
         if (!prev) return prev;
         const unitPatchMap = new Map((res.unitMedia || []).map((u) => [u.id, u]));
@@ -383,6 +384,9 @@ export default function App() {
             unitPatchMap.size > 0
               ? prev.unitMedia.map((u) => unitPatchMap.get(u.id) || u)
               : prev.unitMedia,
+          orders: res.order
+            ? prev.orders.map((o) => (o.id === res.order!.id ? res.order! : o))
+            : prev.orders,
         };
         void saveOperasionalSnapshot(next);
         return next;
@@ -586,6 +590,13 @@ export default function App() {
         return (
           <LaporanView
             data={bootstrap}
+            onNotify={notify}
+          />
+        );
+      case 'panduan':
+        return (
+          <PanduanView
+            role={user.peran}
             onNotify={notify}
           />
         );

@@ -5,7 +5,7 @@ import type { BootstrapData } from '../types';
 import { calcAvailability, UNIT_STATUS_LABEL } from './availability';
 import { downscaleDataUrl, loadImageFromDataUrl } from './imageProcessor';
 import { buildUnitProgressList, formatAnomaliText } from './tayangCalc';
-import { formatTanggalID } from './utils';
+import { formatTanggalID, sanitizeSpreadsheetCell } from './utils';
 
 export type ReportId =
   | 'agency_order'
@@ -409,7 +409,11 @@ export function buildReportTable(
 }
 
 export function exportReportExcel(table: ReportTableResult) {
-  const sheetData = [table.headers, ...table.rows];
+  const safeHeaders = table.headers.map((h) => sanitizeSpreadsheetCell(h));
+  const safeRows = table.rows.map((r) =>
+    r.map((cell) => (typeof cell === 'number' ? cell : sanitizeSpreadsheetCell(cell)))
+  );
+  const sheetData = [safeHeaders, ...safeRows];
   const ws = XLSX.utils.aoa_to_sheet(sheetData);
   const wb = XLSX.utils.book_new();
   XLSX.utils.book_append_sheet(wb, ws, 'Laporan');

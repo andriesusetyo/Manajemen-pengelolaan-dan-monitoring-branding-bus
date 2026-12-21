@@ -92,7 +92,7 @@ export const PersetujuanBAView: React.FC<PersetujuanBAViewProps> = ({
     e.preventDefault();
     if (!approveTarget) return;
     setSaving(true);
-    const res = await apiCall<{ beritaAcara: BeritaAcaraRecord; tugas: Tugas; unitMedia?: UnitMedia[] }>(
+    const res = await apiCall<{ beritaAcara: BeritaAcaraRecord; tugas: Tugas; unitMedia?: UnitMedia[]; order?: import('../../types').OrderRecord | null }>(
       'approveBeritaAcara',
       {
         ba_id: approveTarget.id,
