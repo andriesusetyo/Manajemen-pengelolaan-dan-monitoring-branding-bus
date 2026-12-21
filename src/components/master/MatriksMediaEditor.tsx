@@ -1,5 +1,5 @@
 import React, { useMemo, useState } from 'react';
-import { Check, Copy, Save, RotateCcw } from 'lucide-react';
+import { Check, Copy, Save, RotateCcw, Upload } from 'lucide-react';
 import type { MasterDataMap, MatriksMedia } from '../../types';
 import { apiCall } from '../../lib/api';
 import { formatMediaKategori } from '../../lib/utils';
@@ -7,12 +7,14 @@ import { formatMediaKategori } from '../../lib/utils';
 interface MatriksMediaEditorProps {
   master: MasterDataMap;
   onUpdated: (next: MatriksMedia[]) => void;
+  onOpenImport?: () => void;
   onNotify: (type: 'success' | 'error' | 'info', text: string) => void;
 }
 
 export const MatriksMediaEditor: React.FC<MatriksMediaEditorProps> = ({
   master,
   onUpdated,
+  onOpenImport,
   onNotify,
 }) => {
   const tipeList = useMemo(() => master.TipeBus.filter((t) => t.aktif), [master.TipeBus]);
@@ -200,6 +202,16 @@ export const MatriksMediaEditor: React.FC<MatriksMediaEditorProps> = ({
           >
             Kosongkan
           </button>
+          {onOpenImport && (
+            <button
+              type="button"
+              onClick={onOpenImport}
+              className="inline-flex items-center gap-1.5 rounded-lg border border-[#005EA8]/35 bg-[#005EA8]/5 px-3 py-1.5 text-xs font-semibold text-[#0B3A6E] hover:bg-[#005EA8]/12 min-h-[36px] whitespace-nowrap"
+            >
+              <Upload className="h-3.5 w-3.5" aria-hidden="true" />
+              Impor Excel
+            </button>
+          )}
         </div>
       </div>
 

@@ -1732,8 +1732,13 @@ function handleImportMaster(user, payload) {
   var entity = String(payload.entity || '');
   var rows = payload.rows || [];
   var replaceAll = !!payload.replaceAll;
-  if (['Armada', 'JenisBus', 'Rute', 'Renop', 'Agency', 'Sales'].indexOf(entity) === -1) {
-    return { ok: false, data: null, error: 'Impor hanya didukung untuk Armada, JenisBus, Rute, Renop, Agency, dan Sales.' };
+  var supported = [
+    'Operator', 'TipeBus', 'JenisBus', 'Armada', 'Rute', 'Renop',
+    'Media', 'Agency', 'Sales', 'DepoPool', 'AlasanPerubahan',
+    'JenisKerusakan', 'ChecklistNote'
+  ];
+  if (supported.indexOf(entity) === -1) {
+    return { ok: false, data: null, error: 'Entitas "' + entity + '" tidak didukung untuk impor batch.' };
   }
 
   return withScriptLock(function () {
@@ -1773,11 +1778,11 @@ function handleImportMaster(user, payload) {
       } else if (entity === 'JenisBus') {
         var lbl = String(src.label || '').trim();
         if (!lbl) continue;
-        match = existing.find(function (x) { return String(x.label || '').toLowerCase() === lbl.toLowerCase(); });
-      } else if (entity === 'Agency') {
-        var agName = String(src.nama || '').trim();
-        if (!agName) continue;
-        match = existing.find(function (x) { return String(x.nama || '').trim().toLowerCase() === agName.toLowerCase(); });
+        match = existing.find(function (x) {
+          return String(x.label || '').trim().toLowerCase() === lbl.toLowerCase() &&
+            String(x.tipe_bus_id || '') === String(src.tipe_bus_id || '') &&
+            String(x.operator_id || '') === String(src.operator_id || '');
+        });
       } else if (entity === 'Sales') {
         var slName = String(src.nama || '').trim();
         var slNik = String(src.nik || '').trim().toLowerCase();
@@ -1787,6 +1792,34 @@ function handleImportMaster(user, payload) {
           var sameName = String(x.nama || '').trim().toLowerCase() === slName.toLowerCase();
           return sameNik || sameName;
         });
+      } else if (entity === 'ChecklistNote') {
+        var cnText = String(src.teks || '').trim();
+        if (!cnText) continue;
+        src.teks = cnText;
+        src.urutan = Number(src.urutan || existing.length + 1);
+        match = existing.find(function (x) { return String(x.teks || '').trim().toLowerCase() === cnText.toLowerCase(); });
+      } else if (entity === 'AlasanPerubahan') {
+        var alName = String(src.nama || '').trim();
+        var alKat = String(src.kategori || 'LAINNYA').trim().toUpperCase();
+        if (!alName) continue;
+        src.nama = alName;
+        src.kategori = alKat;
+        match = existing.find(function (x) {
+          return String(x.nama || '').trim().toLowerCase() === alName.toLowerCase() &&
+            String(x.kategori || '').trim().toUpperCase() === alKat;
+        });
+      } else if (entity === 'Media') {
+        var mdName = String(src.nama || '').trim();
+        if (!mdName) continue;
+        src.nama = mdName;
+        src.eksklusif = !!src.eksklusif;
+        match = existing.find(function (x) { return String(x.nama || '').trim().toLowerCase() === mdName.toLowerCase(); });
+      } else {
+        // Operator, TipeBus, Agency, DepoPool, JenisKerusakan
+        var genName = String(src.nama || '').trim();
+        if (!genName) continue;
+        src.nama = genName;
+        match = existing.find(function (x) { return String(x.nama || '').trim().toLowerCase() === genName.toLowerCase(); });
       }
 
       if (match) {

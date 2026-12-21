@@ -32,17 +32,17 @@ const TABS: Array<{ id: MasterEntityName; label: string; importable?: boolean }>
   { id: 'Armada', label: 'Armada & Jenis Bus', importable: true },
   { id: 'Rute', label: 'Rute', importable: true },
   { id: 'Renop', label: 'Renop', importable: true },
-  { id: 'Operator', label: 'Operator' },
-  { id: 'TipeBus', label: 'Tipe Bus' },
+  { id: 'Operator', label: 'Operator', importable: true },
+  { id: 'TipeBus', label: 'Tipe Bus', importable: true },
   { id: 'JenisBus', label: 'Jenis Bus (Ref)', importable: true },
-  { id: 'Media', label: 'Media' },
-  { id: 'MatriksMedia', label: 'Matriks Media' },
+  { id: 'Media', label: 'Media', importable: true },
+  { id: 'MatriksMedia', label: 'Matriks Media', importable: true },
   { id: 'Agency', label: 'Agency / Mitra', importable: true },
   { id: 'Sales', label: 'Sales', importable: true },
-  { id: 'DepoPool', label: 'Depo / Pool' },
-  { id: 'AlasanPerubahan', label: 'Alasan' },
-  { id: 'JenisKerusakan', label: 'Kerusakan' },
-  { id: 'ChecklistNote', label: 'Checklist Note' },
+  { id: 'DepoPool', label: 'Depo / Pool', importable: true },
+  { id: 'AlasanPerubahan', label: 'Alasan', importable: true },
+  { id: 'JenisKerusakan', label: 'Kerusakan', importable: true },
+  { id: 'ChecklistNote', label: 'Checklist Note', importable: true },
 ];
 
 const PAGE_SIZE = 20;
@@ -568,6 +568,7 @@ export const MasterDataView: React.FC<MasterDataViewProps> = ({
         <MatriksMediaEditor
           master={master}
           onUpdated={(next: MatriksMedia[]) => onReplaceEntity('MatriksMedia', next)}
+          onOpenImport={() => setShowImport(true)}
           onNotify={onNotify}
         />
       ) : (
@@ -1253,7 +1254,7 @@ export const MasterDataView: React.FC<MasterDataViewProps> = ({
       {/* Modal Impor Excel */}
       {showImport && currentTabInfo.importable && (
         <MasterImportModal
-          target={activeTab as 'Armada' | 'JenisBus' | 'Rute' | 'Renop' | 'Agency' | 'Sales'}
+          target={activeTab}
           master={master}
           barisOrders={barisOrders}
           unitMedia={unitMedia}

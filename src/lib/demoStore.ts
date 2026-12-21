@@ -1122,7 +1122,7 @@ export async function demoDispatch<T>(
   }
 
   if (action === 'importMaster') {
-    const entity = String(payload.entity) as 'Armada' | 'JenisBus' | 'Rute' | 'Renop' | 'Agency' | 'Sales';
+    const entity = String(payload.entity) as Exclude<MasterEntityName, 'MatriksMedia'>;
     const rows = (payload.rows as Array<Record<string, unknown>>) || [];
     const replaceAll = Boolean(payload.replaceAll);
     const now = new Date().toISOString();
@@ -1160,11 +1160,12 @@ export async function demoDispatch<T>(
       } else if (entity === 'JenisBus') {
         const label = String(src.label || '').trim();
         if (!label) continue;
-        match = list.find((x) => String(x.label).toLowerCase() === label.toLowerCase());
-      } else if (entity === 'Agency') {
-        const nama = String(src.nama || '').trim();
-        if (!nama) continue;
-        match = list.find((x) => String(x.nama || '').trim().toLowerCase() === nama.toLowerCase());
+        match = list.find(
+          (x) =>
+            String(x.label).trim().toLowerCase() === label.toLowerCase() &&
+            String(x.tipe_bus_id || '') === String(src.tipe_bus_id || '') &&
+            String(x.operator_id || '') === String(src.operator_id || '')
+        );
       } else if (entity === 'Sales') {
         const nama = String(src.nama || '').trim();
         const nikNorm = String(src.nik || '').trim().toLowerCase();
@@ -1174,6 +1175,34 @@ export async function demoDispatch<T>(
           const sameName = String(x.nama || '').trim().toLowerCase() === nama.toLowerCase();
           return Boolean(sameNik || sameName);
         });
+      } else if (entity === 'ChecklistNote') {
+        const teks = String(src.teks || '').trim();
+        if (!teks) continue;
+        src.teks = teks;
+        src.urutan = Number(src.urutan || list.length + 1);
+        match = list.find((x) => String(x.teks || '').trim().toLowerCase() === teks.toLowerCase());
+      } else if (entity === 'AlasanPerubahan') {
+        const nama = String(src.nama || '').trim();
+        const kat = String(src.kategori || 'LAINNYA').trim().toUpperCase();
+        if (!nama) continue;
+        src.nama = nama;
+        src.kategori = kat;
+        match = list.find(
+          (x) =>
+            String(x.nama || '').trim().toLowerCase() === nama.toLowerCase() &&
+            String(x.kategori || '').trim().toUpperCase() === kat
+        );
+      } else if (entity === 'Media') {
+        const nama = String(src.nama || '').trim();
+        if (!nama) continue;
+        src.nama = nama;
+        src.eksklusif = Boolean(src.eksklusif);
+        match = list.find((x) => String(x.nama || '').trim().toLowerCase() === nama.toLowerCase());
+      } else {
+        const nama = String(src.nama || '').trim();
+        if (!nama) continue;
+        src.nama = nama;
+        match = list.find((x) => String(x.nama || '').trim().toLowerCase() === nama.toLowerCase());
       }
       if (match) {
         Object.assign(match, src, { aktif: true, updated_at: now });
