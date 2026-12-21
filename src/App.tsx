@@ -491,6 +491,7 @@ export default function App() {
             data={bootstrap}
             cacheUpdatedAt={cacheUpdatedAt}
             persistentGranted={persistentGranted}
+            pendingQueueCount={pendingQueueCount}
             onNavigate={setActiveNav}
           />
         );

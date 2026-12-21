@@ -29,12 +29,12 @@ interface MasterDataViewProps {
 }
 
 const TABS: Array<{ id: MasterEntityName; label: string; importable?: boolean }> = [
-  { id: 'Armada', label: 'Armada', importable: true },
+  { id: 'Armada', label: 'Armada & Jenis Bus', importable: true },
   { id: 'Rute', label: 'Rute', importable: true },
   { id: 'Renop', label: 'Renop', importable: true },
-  { id: 'JenisBus', label: 'Jenis Bus', importable: true },
   { id: 'Operator', label: 'Operator' },
   { id: 'TipeBus', label: 'Tipe Bus' },
+  { id: 'JenisBus', label: 'Jenis Bus (Ref)', importable: true },
   { id: 'Media', label: 'Media' },
   { id: 'MatriksMedia', label: 'Matriks Media' },
   { id: 'Agency', label: 'Agency / Mitra', importable: true },
@@ -128,6 +128,19 @@ export const MasterDataView: React.FC<MasterDataViewProps> = ({
       })
       .filter((r) => {
         if (!q) return true;
+        if (activeTab === 'Armada') {
+          const jb = jenisMap.get(String(r.jenis_bus_id || ''));
+          const hay = [
+            r.nomor_body,
+            r.nomor_body_norm,
+            jb?.label,
+            jb ? tipeMap.get(jb.tipe_bus_id) : '',
+            jb ? operatorMap.get(jb.operator_id) : '',
+          ]
+            .map((v) => String(v ?? '').toLowerCase())
+            .join(' ');
+          return hay.includes(q);
+        }
         return Object.values(r).some((v) => String(v ?? '').toLowerCase().includes(q));
       })
       .sort((a, b) => {
@@ -136,7 +149,7 @@ export const MasterDataView: React.FC<MasterDataViewProps> = ({
         if (activeTab === 'Armada') return String(a.nomor_body || '').localeCompare(String(b.nomor_body || ''));
         return String(a.nama || a.label || '').localeCompare(String(b.nama || b.label || ''));
       });
-  }, [rawRows, search, statusFilter, activeTab, mediaKategoriFilter]);
+  }, [rawRows, search, statusFilter, activeTab, mediaKategoriFilter, jenisMap, tipeMap, operatorMap]);
 
   const totalPages = Math.max(1, Math.ceil(filteredRows.length / PAGE_SIZE));
   const pagedRows = filteredRows.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE);
@@ -152,7 +165,10 @@ export const MasterDataView: React.FC<MasterDataViewProps> = ({
       },
       Armada: {
         nomor_body: '',
-        jenis_bus_id: master.JenisBus.find((j) => j.aktif)?.id || '',
+        jenis_bus_id: '',
+        _tipe_bus_id: master.TipeBus.find((t) => t.aktif)?.id || '',
+        _jenis_label: '',
+        _operator_id: master.Operator.find((o) => o.aktif)?.id || '',
       },
       Rute: { kode_rute: '', nama_rute: '', layanan: 'BRT' },
       Renop: {
@@ -176,8 +192,66 @@ export const MasterDataView: React.FC<MasterDataViewProps> = ({
   const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!editing) return;
-    let payloadItem = editing;
-    if (activeTab === 'Media') {
+    let payloadItem: Record<string, unknown> = editing;
+    if (activeTab === 'Armada') {
+      const nomorBody = String(editing.nomor_body || '').trim();
+      const tipeBusId = String(editing._tipe_bus_id || '').trim();
+      const jenisLabel = String(editing._jenis_label || '').trim();
+      const operatorId = String(editing._operator_id || '').trim();
+      if (!nomorBody || !tipeBusId || !jenisLabel || !operatorId) {
+        onNotify('error', 'No Body, Tipe Bus, Jenis Bus, dan Operator wajib diisi.');
+        return;
+      }
+
+      setSaving(true);
+      // Opsi A: cocokkan atau buat referensi JenisBus khusus kombinasi ini agar unit bus lain tidak ikut berubah
+      let matchedJenis = master.JenisBus.find(
+        (j) =>
+          j.label.trim().toLowerCase() === jenisLabel.toLowerCase() &&
+          j.tipe_bus_id === tipeBusId &&
+          j.operator_id === operatorId
+      );
+
+      if (matchedJenis && !matchedJenis.aktif) {
+        const reactivateRes = await apiCall<Record<string, unknown>>('setMasterActive', {
+          entity: 'JenisBus',
+          id: matchedJenis.id,
+          aktif: true,
+          alasan: 'Diaktifkan kembali dari input Armada',
+        });
+        if (reactivateRes.ok && reactivateRes.data) {
+          const nextJenis = master.JenisBus.map((j) =>
+            j.id === matchedJenis!.id ? reactivateRes.data! : j
+          );
+          onReplaceEntity('JenisBus', nextJenis);
+          matchedJenis = reactivateRes.data as unknown as typeof matchedJenis;
+        }
+      } else if (!matchedJenis) {
+        const jbRes = await apiCall<Record<string, unknown>>('saveMaster', {
+          entity: 'JenisBus',
+          item: {
+            label: jenisLabel,
+            tipe_bus_id: tipeBusId,
+            operator_id: operatorId,
+          },
+          alasan: 'Referensi jenis bus otomatis dari input Armada',
+        });
+        if (!jbRes.ok || !jbRes.data) {
+          setSaving(false);
+          onNotify('error', jbRes.error || 'Gagal menyimpan referensi Jenis Bus.');
+          return;
+        }
+        onReplaceEntity('JenisBus', [...master.JenisBus, jbRes.data]);
+        matchedJenis = jbRes.data as unknown as typeof matchedJenis;
+      }
+
+      payloadItem = {
+        ...(editing.id ? { id: editing.id } : {}),
+        ...(editing.aktif !== undefined ? { aktif: editing.aktif } : {}),
+        nomor_body: nomorBody,
+        jenis_bus_id: String(matchedJenis!.id),
+      };
+    } else if (activeTab === 'Media') {
       const nextKat = addingCustomKategori
         ? customMediaKategoriInput.trim()
         : String(editing.kategori || '').trim();
@@ -186,8 +260,11 @@ export const MasterDataView: React.FC<MasterDataViewProps> = ({
         return;
       }
       payloadItem = { ...editing, kategori: nextKat };
+      setSaving(true);
+    } else {
+      setSaving(true);
     }
-    setSaving(true);
+
     const res = await apiCall<Record<string, unknown>>('saveMaster', {
       entity: activeTab,
       item: payloadItem,
@@ -329,7 +406,7 @@ export const MasterDataView: React.FC<MasterDataViewProps> = ({
   const renderColumns = () => {
     switch (activeTab) {
       case 'Armada':
-        return ['Nomor Body', 'Normalisasi', 'Jenis Bus', 'Tipe', 'Operator'];
+        return ['No Body', 'Tipe Bus', 'Jenis Bus', 'Operator'];
       case 'Rute':
         return ['Kode', 'Nama Rute', 'Layanan'];
       case 'Renop':
@@ -357,17 +434,17 @@ export const MasterDataView: React.FC<MasterDataViewProps> = ({
         const jb = jenisMap.get(String(row.jenis_bus_id));
         return (
           <>
-            <td className="py-3 px-4 font-semibold text-slate-900 font-mono whitespace-nowrap">
-              {String(row.nomor_body)}
+            <td className="py-3 px-4 whitespace-nowrap">
+              <div className="font-semibold text-slate-900 font-mono">{String(row.nomor_body)}</div>
+              <div className="font-mono text-[11px] text-slate-400">{String(row.nomor_body_norm)}</div>
             </td>
-            <td className="py-3 px-4 font-mono text-xs text-slate-500 whitespace-nowrap">
-              {String(row.nomor_body_norm)}
-            </td>
-            <td className="py-3 px-4 text-slate-700 whitespace-nowrap">{jb?.label || '-'}</td>
-            <td className="py-3 px-4 text-slate-600 whitespace-nowrap">
+            <td className="py-3 px-4 text-slate-700 whitespace-nowrap">
               {jb ? tipeMap.get(jb.tipe_bus_id) || '-' : '-'}
             </td>
-            <td className="py-3 px-4 text-slate-600 whitespace-nowrap">
+            <td className="py-3 px-4 font-medium text-slate-800 whitespace-nowrap">
+              {jb?.label || '-'}
+            </td>
+            <td className="py-3 px-4 text-slate-700 whitespace-nowrap">
               {jb ? operatorMap.get(jb.operator_id) || '-' : '-'}
             </td>
           </>
@@ -575,7 +652,7 @@ export const MasterDataView: React.FC<MasterDataViewProps> = ({
                 className="inline-flex items-center gap-1.5 rounded-lg bg-[#005EA8] px-4 py-2 text-sm font-semibold text-white hover:bg-[#0B3A6E] min-h-[42px] whitespace-nowrap shadow-xs"
               >
                 <Plus className="h-4 w-4" aria-hidden="true" />
-                Tambah {currentTabInfo.label}
+                Tambah {activeTab === 'Armada' ? 'Armada' : currentTabInfo.label}
               </button>
             </div>
           </div>
@@ -614,7 +691,17 @@ export const MasterDataView: React.FC<MasterDataViewProps> = ({
                             onClick={() => {
                               setAddingCustomKategori(false);
                               setCustomMediaKategoriInput('');
-                              setEditing({ ...row });
+                              if (activeTab === 'Armada') {
+                                const jb = jenisMap.get(String(row.jenis_bus_id || ''));
+                                setEditing({
+                                  ...row,
+                                  _tipe_bus_id: jb?.tipe_bus_id || master.TipeBus.find((t) => t.aktif)?.id || '',
+                                  _jenis_label: jb?.label || '',
+                                  _operator_id: jb?.operator_id || master.Operator.find((o) => o.aktif)?.id || '',
+                                });
+                              } else {
+                                setEditing({ ...row });
+                              }
                             }}
                             title="Edit"
                             aria-label="Edit data"
@@ -713,7 +800,7 @@ export const MasterDataView: React.FC<MasterDataViewProps> = ({
               {activeTab === 'Armada' && (
                 <>
                   <div>
-                    <label className="block text-sm font-medium text-slate-800 mb-1">Nomor Body</label>
+                    <label className="block text-sm font-medium text-slate-800 mb-1">No Body</label>
                     <input
                       required
                       type="text"
@@ -730,20 +817,72 @@ export const MasterDataView: React.FC<MasterDataViewProps> = ({
                     </p>
                   </div>
                   <div>
-                    <label className="block text-sm font-medium text-slate-800 mb-1">Jenis Bus</label>
+                    <label className="block text-sm font-medium text-slate-800 mb-1">Tipe Bus</label>
                     <select
                       required
-                      value={String(editing.jenis_bus_id || '')}
-                      onChange={(e) => setEditing({ ...editing, jenis_bus_id: e.target.value })}
+                      value={String(editing._tipe_bus_id || '')}
+                      onChange={(e) => setEditing({ ...editing, _tipe_bus_id: e.target.value })}
                       className="w-full rounded-lg border border-slate-300 px-3.5 py-2 text-sm min-h-[42px]"
                     >
-                      {master.JenisBus.filter((j) => j.aktif).map((j) => (
-                        <option key={j.id} value={j.id}>
-                          {j.label} ({tipeMap.get(j.tipe_bus_id)} · {operatorMap.get(j.operator_id)})
-                        </option>
+                      <option value="">-- Pilih Tipe Bus --</option>
+                      {master.TipeBus.filter((t) => t.aktif).map((t) => (
+                        <option key={t.id} value={t.id}>{t.nama}</option>
                       ))}
                     </select>
                   </div>
+                  <div>
+                    <label className="block text-sm font-medium text-slate-800 mb-1">Jenis Bus</label>
+                    <input
+                      required
+                      type="text"
+                      list="armada-jenis-bus-list"
+                      value={String(editing._jenis_label || '')}
+                      onChange={(e) => {
+                        const val = e.target.value;
+                        const exact = master.JenisBus.find(
+                          (j) => j.aktif && j.label.toLowerCase() === val.trim().toLowerCase()
+                        );
+                        setEditing({
+                          ...editing,
+                          _jenis_label: val,
+                          ...(exact
+                            ? { _tipe_bus_id: exact.tipe_bus_id, _operator_id: exact.operator_id }
+                            : {}),
+                        });
+                      }}
+                      placeholder="Pilih atau ketik nama jenis bus (mis. MYS MAXI 100)"
+                      className="w-full rounded-lg border border-slate-300 px-3.5 py-2 text-sm min-h-[42px]"
+                    />
+                    <datalist id="armada-jenis-bus-list">
+                      {master.JenisBus.filter((j) => j.aktif).map((j) => (
+                        <option key={j.id} value={j.label}>
+                          {tipeMap.get(j.tipe_bus_id)} · {operatorMap.get(j.operator_id)}
+                        </option>
+                      ))}
+                    </datalist>
+                    <p className="mt-1 text-xs text-slate-500">
+                      Pilih dari referensi yang ada atau ketik jenis bus baru.
+                    </p>
+                  </div>
+                  <div>
+                    <label className="block text-sm font-medium text-slate-800 mb-1">Operator</label>
+                    <select
+                      required
+                      value={String(editing._operator_id || '')}
+                      onChange={(e) => setEditing({ ...editing, _operator_id: e.target.value })}
+                      className="w-full rounded-lg border border-slate-300 px-3.5 py-2 text-sm min-h-[42px]"
+                    >
+                      <option value="">-- Pilih Operator --</option>
+                      {master.Operator.filter((o) => o.aktif).map((o) => (
+                        <option key={o.id} value={o.id}>{o.nama}</option>
+                      ))}
+                    </select>
+                  </div>
+                  {Boolean(editing.id) && (
+                    <p className="rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-xs text-slate-600">
+                      Perubahan Tipe Bus, Jenis Bus, atau Operator hanya berlaku untuk unit bus ini saja (unit lain tidak ikut berubah).
+                    </p>
+                  )}
                 </>
               )}
 

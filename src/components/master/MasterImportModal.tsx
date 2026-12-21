@@ -1,7 +1,7 @@
 import React, { useMemo, useState } from 'react';
 import * as XLSX from 'xlsx';
 import { Upload, Download, AlertTriangle, X, CheckCircle2 } from 'lucide-react';
-import type { BarisOrder, MasterDataMap, UnitMedia } from '../../types';
+import type { BarisOrder, MasterDataMap, MasterEntityName, UnitMedia } from '../../types';
 import { apiCall } from '../../lib/api';
 import { normalizeNomorBody } from '../../lib/utils';
 
@@ -13,7 +13,7 @@ interface MasterImportModalProps {
   barisOrders: BarisOrder[];
   unitMedia: UnitMedia[];
   onClose: () => void;
-  onImported: (target: ImportTarget, rows: unknown[]) => void;
+  onImported: (target: MasterEntityName, rows: unknown[]) => void;
   onNotify: (type: 'success' | 'error' | 'info', text: string) => void;
 }
 
@@ -25,7 +25,7 @@ interface ParsedRow {
 }
 
 const TEMPLATE_HEADERS: Record<ImportTarget, string[]> = {
-  Armada: ['nomor_body', 'jenis_bus'],
+  Armada: ['nomor_body', 'tipe_bus', 'jenis_bus', 'operator'],
   JenisBus: ['label', 'tipe_bus', 'operator'],
   Rute: ['kode_rute', 'nama_rute', 'layanan'],
   Renop: ['kode_rute', 'jenis_bus', 'jumlah'],
@@ -54,13 +54,24 @@ export const MasterImportModal: React.FC<MasterImportModalProps> = ({
   const [fileName, setFileName] = useState('');
   const [parsed, setParsed] = useState<ParsedRow[]>([]);
   const [submitting, setSubmitting] = useState(false);
+  const [progressText, setProgressText] = useState('');
 
   const handleDownloadTemplate = () => {
     const headers = TEMPLATE_HEADERS[target];
     const sampleRows: Record<ImportTarget, string[][]> = {
       Armada: [
-        ['MYS 210103', master.JenisBus[0]?.label || 'MYS MAXI 100'],
-        ['TJ-230303', master.JenisBus[2]?.label || 'SWAKELOLA SCANIA ARTIC'],
+        [
+          'MYS 210103',
+          master.TipeBus[0]?.nama || 'Maxi',
+          master.JenisBus[0]?.label || 'MYS MAXI 100',
+          master.Operator[1]?.nama || master.Operator[0]?.nama || 'Mayasari Bakti',
+        ],
+        [
+          'TJ-230303',
+          master.TipeBus[1]?.nama || master.TipeBus[0]?.nama || 'Artic',
+          master.JenisBus[2]?.label || 'SWAKELOLA SCANIA ARTIC',
+          master.Operator[0]?.nama || 'Swakelola',
+        ],
       ],
       JenisBus: [
         ['MYS MAXI BARU', master.TipeBus[0]?.nama || 'Maxi', master.Operator[1]?.nama || 'Mayasari Bakti'],
@@ -106,21 +117,35 @@ export const MasterImportModal: React.FC<MasterImportModalProps> = ({
         const rowNum = idx + 2;
         if (target === 'Armada') {
           const nomor_body = getField(raw, ['nomorbody', 'nobody', 'nobus', 'body']);
-          const jenisLabel = getField(raw, ['jenisbus', 'jenis', 'tipejenis']);
-          const jb = master.JenisBus.find(
-            (j) => j.aktif && j.label.toLowerCase() === jenisLabel.toLowerCase()
-          );
+          let tipeNama = getField(raw, ['tipebus', 'tipe', 'type']);
+          const jenisLabel = getField(raw, ['jenisbus', 'jenis', 'tipejenis', 'label']);
+          let opNama = getField(raw, ['operator', 'namaoperator']);
+
+          // Kompatibel mundur dengan template lama 2 kolom (nomor_body, jenis_bus)
+          const existingByLabel = jenisLabel
+            ? master.JenisBus.find((j) => j.aktif && j.label.toLowerCase() === jenisLabel.toLowerCase())
+            : undefined;
+          if (!tipeNama && !opNama && existingByLabel) {
+            tipeNama = master.TipeBus.find((t) => t.id === existingByLabel.tipe_bus_id)?.nama || '';
+            opNama = master.Operator.find((o) => o.id === existingByLabel.operator_id)?.nama || '';
+          }
+
           let err = '';
-          if (!nomor_body) err = 'Nomor body kosong';
-          else if (!jb) err = `Jenis bus "${jenisLabel}" tidak ditemukan di master`;
+          if (!nomor_body) err = 'No body kosong';
+          else if (!jenisLabel) err = 'Jenis bus kosong';
+          else if (!tipeNama) err = 'Tipe bus kosong';
+          else if (!opNama) err = 'Operator kosong';
+
           return {
             rowNum,
-            label: `${nomor_body || '-'} → ${jenisLabel || '-'}`,
+            label: `${nomor_body || '-'} · ${tipeNama || '-'} · ${jenisLabel || '-'} · ${opNama || '-'}`,
             error: err,
             data: {
               nomor_body,
               nomor_body_norm: normalizeNomorBody(nomor_body),
-              jenis_bus_id: jb?.id || '',
+              tipe_nama: tipeNama,
+              jenis_label: jenisLabel,
+              operator_nama: opNama,
             },
           };
         }
@@ -211,6 +236,37 @@ export const MasterImportModal: React.FC<MasterImportModalProps> = ({
   const validRows = parsed.filter((p) => !p.error);
   const errorRows = parsed.filter((p) => p.error);
 
+  // Pratinjau referensi baru (Tipe Bus / Operator / Jenis Bus) yang akan dibuat saat impor Armada
+  const armadaNewRefs = useMemo(() => {
+    if (target !== 'Armada' || validRows.length === 0) return [];
+    const tipeSet = new Set(master.TipeBus.map((t) => t.nama.trim().toLowerCase()));
+    const opSet = new Set(master.Operator.map((o) => o.nama.trim().toLowerCase()));
+    const jenisKeySet = new Set(
+      master.JenisBus.map((j) => {
+        const t = (master.TipeBus.find((x) => x.id === j.tipe_bus_id)?.nama || '').trim().toLowerCase();
+        const o = (master.Operator.find((x) => x.id === j.operator_id)?.nama || '').trim().toLowerCase();
+        return `${j.label.trim().toLowerCase()}|${t}|${o}`;
+      })
+    );
+    const items = new Set<string>();
+    for (const v of validRows) {
+      const tipeNama = String(v.data.tipe_nama || '').trim();
+      const jenisLabel = String(v.data.jenis_label || '').trim();
+      const opNama = String(v.data.operator_nama || '').trim();
+      if (tipeNama && !tipeSet.has(tipeNama.toLowerCase())) {
+        items.add(`Tipe Bus: ${tipeNama}`);
+      }
+      if (opNama && !opSet.has(opNama.toLowerCase())) {
+        items.add(`Operator: ${opNama}`);
+      }
+      const key = `${jenisLabel.toLowerCase()}|${tipeNama.toLowerCase()}|${opNama.toLowerCase()}`;
+      if (jenisLabel && !jenisKeySet.has(key)) {
+        items.add(`Jenis Bus: ${jenisLabel} (${tipeNama} · ${opNama})`);
+      }
+    }
+    return Array.from(items);
+  }, [target, validRows, master.TipeBus, master.Operator, master.JenisBus]);
+
   // Pratinjau selisih & peringatan Renop < unit terisi
   const renopSummary = useMemo(() => {
     if (target !== 'Renop' || parsed.length === 0) return null;
@@ -273,15 +329,154 @@ export const MasterImportModal: React.FC<MasterImportModalProps> = ({
   const handleImport = async () => {
     if (validRows.length === 0) return;
     setSubmitting(true);
+    setProgressText('');
+
+    let rowsToImport = validRows.map((v) => v.data);
+
+    if (target === 'Armada') {
+      setProgressText('Menyiapkan referensi...');
+      const nextTipes = [...master.TipeBus];
+      const nextOps = [...master.Operator];
+      const nextJenis = [...master.JenisBus];
+      let tipeChanged = false;
+      let opChanged = false;
+      let jenisChanged = false;
+
+      const resolvedRows: Array<Record<string, unknown>> = [];
+      for (const v of validRows) {
+        const tipeNama = String(v.data.tipe_nama || '').trim();
+        const jenisLabel = String(v.data.jenis_label || '').trim();
+        const opNama = String(v.data.operator_nama || '').trim();
+
+        // 1. Tipe Bus
+        let tb = nextTipes.find((t) => t.nama.trim().toLowerCase() === tipeNama.toLowerCase());
+        if (!tb) {
+          const tRes = await apiCall<typeof tb>('saveMaster', {
+            entity: 'TipeBus',
+            item: { nama: tipeNama },
+            alasan: 'Dibuat otomatis saat impor Armada',
+          });
+          if (!tRes.ok || !tRes.data) {
+            setSubmitting(false);
+            setProgressText('');
+            onNotify('error', tRes.error || `Gagal menambah Tipe Bus "${tipeNama}".`);
+            return;
+          }
+          tb = tRes.data;
+          nextTipes.push(tb);
+          tipeChanged = true;
+        } else if (!tb.aktif) {
+          const actRes = await apiCall<typeof tb>('setMasterActive', {
+            entity: 'TipeBus',
+            id: tb.id,
+            aktif: true,
+            alasan: 'Diaktifkan kembali saat impor Armada',
+          });
+          if (actRes.ok && actRes.data) {
+            const idx = nextTipes.findIndex((x) => x.id === tb!.id);
+            if (idx >= 0) nextTipes[idx] = actRes.data;
+            tb = actRes.data;
+            tipeChanged = true;
+          }
+        }
+
+        // 2. Operator
+        let op = nextOps.find((o) => o.nama.trim().toLowerCase() === opNama.toLowerCase());
+        if (!op) {
+          const oRes = await apiCall<typeof op>('saveMaster', {
+            entity: 'Operator',
+            item: { nama: opNama },
+            alasan: 'Dibuat otomatis saat impor Armada',
+          });
+          if (!oRes.ok || !oRes.data) {
+            setSubmitting(false);
+            setProgressText('');
+            onNotify('error', oRes.error || `Gagal menambah Operator "${opNama}".`);
+            return;
+          }
+          op = oRes.data;
+          nextOps.push(op);
+          opChanged = true;
+        } else if (!op.aktif) {
+          const actRes = await apiCall<typeof op>('setMasterActive', {
+            entity: 'Operator',
+            id: op.id,
+            aktif: true,
+            alasan: 'Diaktifkan kembali saat impor Armada',
+          });
+          if (actRes.ok && actRes.data) {
+            const idx = nextOps.findIndex((x) => x.id === op!.id);
+            if (idx >= 0) nextOps[idx] = actRes.data;
+            op = actRes.data;
+            opChanged = true;
+          }
+        }
+
+        // 3. Jenis Bus (Opsi A: cocokkan exact kombinasi label + tipe_bus_id + operator_id)
+        let jb = nextJenis.find(
+          (j) =>
+            j.label.trim().toLowerCase() === jenisLabel.toLowerCase() &&
+            j.tipe_bus_id === tb!.id &&
+            j.operator_id === op!.id
+        );
+        if (!jb) {
+          const jRes = await apiCall<typeof jb>('saveMaster', {
+            entity: 'JenisBus',
+            item: {
+              label: jenisLabel,
+              tipe_bus_id: tb.id,
+              operator_id: op.id,
+            },
+            alasan: 'Dibuat otomatis saat impor Armada',
+          });
+          if (!jRes.ok || !jRes.data) {
+            setSubmitting(false);
+            setProgressText('');
+            onNotify('error', jRes.error || `Gagal menambah Jenis Bus "${jenisLabel}".`);
+            return;
+          }
+          jb = jRes.data;
+          nextJenis.push(jb);
+          jenisChanged = true;
+        } else if (!jb.aktif) {
+          const actRes = await apiCall<typeof jb>('setMasterActive', {
+            entity: 'JenisBus',
+            id: jb.id,
+            aktif: true,
+            alasan: 'Diaktifkan kembali saat impor Armada',
+          });
+          if (actRes.ok && actRes.data) {
+            const idx = nextJenis.findIndex((x) => x.id === jb!.id);
+            if (idx >= 0) nextJenis[idx] = actRes.data;
+            jb = actRes.data;
+            jenisChanged = true;
+          }
+        }
+
+        resolvedRows.push({
+          nomor_body: v.data.nomor_body,
+          nomor_body_norm: v.data.nomor_body_norm,
+          jenis_bus_id: jb.id,
+        });
+      }
+
+      if (tipeChanged) onImported('TipeBus', nextTipes);
+      if (opChanged) onImported('Operator', nextOps);
+      if (jenisChanged) onImported('JenisBus', nextJenis);
+      rowsToImport = resolvedRows;
+      setProgressText('Mengimpor armada...');
+    }
+
     const res = await apiCall<{ rows: unknown[]; added?: number; updated?: number; saved?: number }>(
       'importMaster',
       {
         entity: target,
-        rows: validRows.map((v) => v.data),
+        rows: rowsToImport,
         replaceAll: target === 'Renop',
       }
     );
     setSubmitting(false);
+    setProgressText('');
 
     if (!res.ok || !res.data) {
       onNotify('error', res.error || 'Gagal mengimpor data.');
@@ -294,7 +489,7 @@ export const MasterImportModal: React.FC<MasterImportModalProps> = ({
     } else {
       onNotify(
         'success',
-        `Impor ${target} selesai (tambah ${res.data.added ?? 0}, perbarui ${res.data.updated ?? 0}).`
+        `Impor ${target === 'Armada' ? 'Armada & Jenis Bus' : target} selesai (tambah ${res.data.added ?? 0}, perbarui ${res.data.updated ?? 0}).`
       );
     }
     onClose();
@@ -305,11 +500,15 @@ export const MasterImportModal: React.FC<MasterImportModalProps> = ({
       <div className="w-full max-w-3xl max-h-[90vh] flex flex-col rounded-2xl border border-slate-200 bg-white shadow-xl overflow-hidden">
         <div className="px-6 py-4 border-b border-slate-200 flex items-center justify-between gap-4 shrink-0">
           <div>
-            <h2 className="text-lg font-bold text-slate-900">Impor Excel / CSV — {target}</h2>
+            <h2 className="text-lg font-bold text-slate-900">
+              Impor Excel / CSV — {target === 'Armada' ? 'Armada & Jenis Bus' : target}
+            </h2>
             <p className="text-xs text-slate-500 mt-0.5">
               {target === 'Renop'
                 ? 'Mengganti seluruh data Renop setelah Anda meninjau selisih dan peringatan.'
-                : 'Baris yang sudah ada akan diperbarui; baris baru akan ditambahkan.'}
+                : target === 'Armada'
+                  ? 'Kolom: nomor_body, tipe_bus, jenis_bus, operator. Referensi yang belum ada akan dibuat otomatis.'
+                  : 'Baris yang sudah ada akan diperbarui; baris baru akan ditambahkan.'}
             </p>
           </div>
           <button
@@ -353,6 +552,30 @@ export const MasterImportModal: React.FC<MasterImportModalProps> = ({
                 {errorRows.length} bermasalah
               </span>
             </p>
+          )}
+
+          {/* Pratinjau referensi baru saat impor Armada */}
+          {target === 'Armada' && armadaNewRefs.length > 0 && (
+            <div className="rounded-xl border border-amber-200 bg-amber-50 p-4 space-y-1.5">
+              <div className="text-xs font-semibold text-amber-900">
+                Referensi baru yang akan dibuat otomatis ({armadaNewRefs.length}):
+              </div>
+              <div className="flex flex-wrap gap-1.5 max-h-24 overflow-y-auto">
+                {armadaNewRefs.slice(0, 40).map((label) => (
+                  <span
+                    key={label}
+                    className="inline-flex rounded-md border border-amber-200 bg-white px-2 py-0.5 text-[11px] font-medium text-amber-900"
+                  >
+                    {label}
+                  </span>
+                ))}
+                {armadaNewRefs.length > 40 && (
+                  <span className="text-[11px] text-amber-800 self-center">
+                    +{armadaNewRefs.length - 40} lainnya
+                  </span>
+                )}
+              </div>
+            </div>
           )}
 
           {/* Peringatan Renop lebih kecil dari unit terisi */}
@@ -467,7 +690,7 @@ export const MasterImportModal: React.FC<MasterImportModalProps> = ({
             className="rounded-lg bg-[#005EA8] px-5 py-2 text-sm font-semibold text-white hover:bg-[#0B3A6E] disabled:opacity-50 min-h-[42px]"
           >
             {submitting
-              ? 'Mengimpor...'
+              ? progressText || 'Mengimpor...'
               : target === 'Renop'
                 ? `Ganti Renop (${validRows.length} baris)`
                 : `Impor ${validRows.length} Baris Valid`}

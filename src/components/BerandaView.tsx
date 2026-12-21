@@ -20,6 +20,7 @@ import {
   CheckSquare,
   Activity,
   Filter,
+  UploadCloud,
 } from 'lucide-react';
 import { IS_DEMO_MODE } from '../config';
 import type { BootstrapData, NavSection } from '../types';
@@ -38,6 +39,7 @@ interface BerandaViewProps {
   data: BootstrapData;
   cacheUpdatedAt: string | null;
   persistentGranted: boolean;
+  pendingQueueCount?: number;
   onNavigate: (section: NavSection) => void;
 }
 
@@ -62,6 +64,7 @@ export const BerandaView: React.FC<BerandaViewProps> = ({
   data,
   cacheUpdatedAt,
   persistentGranted,
+  pendingQueueCount = 0,
   onNavigate,
 }) => {
   const { user, master, orders, barisOrders, unitMedia, tugas, lastUploadDate } = data;
@@ -128,9 +131,78 @@ export const BerandaView: React.FC<BerandaViewProps> = ({
   const myActiveTasks = activeTugas
     .filter((t) => !['DISETUJUI', 'DIBATALKAN'].includes(t.status))
     .sort((a, b) => a.tanggal_jadwal.localeCompare(b.tanggal_jadwal));
+  const myDueTodayCount = myActiveTasks.filter((t) => t.tanggal_jadwal === today).length;
+  const myRevisionCount = myActiveTasks.filter((t) => t.status === 'PERLU_REVISI').length;
+  const myBaSentCount = myActiveTasks.filter((t) => t.status === 'BA_DIKIRIM').length;
   const myCompletedCount = approvedTugasCount;
   const myTotalCount = nonCancelledTugas.length;
   const myProgressPct = myTotalCount > 0 ? Math.round((myCompletedCount / myTotalCount) * 100) : 0;
+
+  const myTotalDenom = Math.max(myTotalCount, 1);
+  const fieldKpis = [
+    {
+      label: 'Tugas Aktif',
+      value: myActiveTasks.length,
+      pctLabel: `${myDueTodayCount} hari ini`,
+      pctTone: myDueTodayCount > 0 ? 'bg-teal-50 text-teal-800' : 'bg-slate-100 text-slate-600',
+      sub: `${myTotalCount} total tugas lapangan`,
+      icon: CalendarClock,
+      iconClass: 'bg-teal-50 text-[#0D9488]',
+      valueClass: 'text-[#0F172A]',
+      barColor: '#0D9488',
+      ratio: Math.round((myActiveTasks.length / myTotalDenom) * 100),
+      action: () => onNavigate('tugas'),
+    },
+    {
+      label: 'Tugas Terlambat',
+      value: overdueTugas.length,
+      pctLabel: overdueTugas.length > 0 ? 'Prioritas' : 'Aman',
+      pctTone:
+        overdueTugas.length > 0 ? 'bg-rose-50 text-rose-700' : 'bg-emerald-50 text-emerald-700',
+      sub: overdueTugas.length > 0 ? 'Lewat tanggal jadwal' : 'Tidak ada yang terlambat',
+      icon: AlertTriangle,
+      iconClass:
+        overdueTugas.length > 0 ? 'bg-rose-50 text-rose-600' : 'bg-emerald-50 text-emerald-600',
+      valueClass: overdueTugas.length > 0 ? 'text-rose-700' : 'text-[#0F172A]',
+      barColor: overdueTugas.length > 0 ? '#E11D48' : '#10B981',
+      ratio: Math.round((overdueTugas.length / myTotalDenom) * 100),
+      action: () => onNavigate('tugas'),
+    },
+    {
+      label: 'Revisi & Menunggu BA',
+      value: myRevisionCount + myBaSentCount,
+      pctLabel: myRevisionCount > 0 ? `${myRevisionCount} revisi` : `${myBaSentCount} BA`,
+      pctTone:
+        myRevisionCount > 0
+          ? 'bg-rose-50 text-rose-700'
+          : myBaSentCount > 0
+            ? 'bg-amber-50 text-amber-800'
+            : 'bg-slate-100 text-slate-600',
+      sub: `${myRevisionCount} perlu revisi · ${myBaSentCount} BA dikirim`,
+      icon: FileCheck2,
+      iconClass:
+        myRevisionCount + myBaSentCount > 0
+          ? 'bg-amber-50 text-amber-700'
+          : 'bg-slate-100 text-slate-600',
+      valueClass: myRevisionCount > 0 ? 'text-amber-700' : 'text-[#0F172A]',
+      barColor: '#D97706',
+      ratio: Math.round(((myRevisionCount + myBaSentCount) / myTotalDenom) * 100),
+      action: () => onNavigate('tugas'),
+    },
+    {
+      label: 'Tugas Selesai',
+      value: myCompletedCount,
+      pctLabel: `${myProgressPct}%`,
+      pctTone: 'bg-emerald-50 text-emerald-700',
+      sub: `Disetujui dari ${myTotalCount} tugas`,
+      icon: CheckCircle2,
+      iconClass: 'bg-emerald-50 text-emerald-600',
+      valueClass: 'text-[#0F172A]',
+      barColor: '#10B981',
+      ratio: myProgressPct,
+      action: () => onNavigate('tugas'),
+    },
+  ];
 
   const armadaMap = useMemo(
     () => new Map(master.Armada.map((a) => [a.id, a.nomor_body])),
@@ -885,25 +957,87 @@ export const BerandaView: React.FC<BerandaViewProps> = ({
           </section>
         </>
       ) : (
-        /* Tampilan Khusus Petugas Lapangan dengan Palet Selaras */
-        <section className="cc-card p-5 sm:p-6 space-y-5">
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-4 border-b border-slate-100">
-            <div className="flex items-center gap-4">
-              <CircularProgressRing
-                percent={myProgressPct}
-                size={68}
-                strokeWidth={7}
-                color="#0D9488"
-                label="Progres Tugas"
-                sublabel="Selesai"
-              />
-              <div>
-                <h3 className="text-base font-bold text-[#0F172A]">Tugas Aktif Anda</h3>
-                <p className="text-xs text-slate-500 mt-0.5">
-                  {myCompletedCount} selesai dari {myTotalCount} tugas · {overdueTugas.length} terlambat.
-                </p>
-              </div>
+        /* Tampilan Khusus Petugas Lapangan dengan KPI & Konten Sesuai Proses Bisnis */
+        <>
+          <section
+            aria-label="Ringkasan indikator petugas lapangan"
+            className="mt-0 lg:-mt-6 relative z-20 lg:px-3"
+          >
+            <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
+              {fieldKpis.map((card) => {
+                const Icon = card.icon;
+                return (
+                  <button
+                    key={card.label}
+                    type="button"
+                    onClick={card.action}
+                    className="group text-left cc-card-hover p-4 sm:p-5 flex flex-col justify-between gap-3.5"
+                  >
+                    <div className="flex items-start justify-between gap-2.5">
+                      <span
+                        className={`h-11 w-11 rounded-xl flex items-center justify-center shrink-0 ${card.iconClass}`}
+                      >
+                        <Icon className="h-5 w-5" aria-hidden="true" />
+                      </span>
+                      <span
+                        className={`inline-flex items-center rounded-lg px-2 py-1 text-[10px] font-semibold tabular-nums whitespace-nowrap ${card.pctTone}`}
+                      >
+                        {card.pctLabel}
+                      </span>
+                    </div>
+
+                    <div className="space-y-2">
+                      <div className="flex items-end justify-between gap-2">
+                        <div className="min-w-0">
+                          <p className="text-xs font-semibold text-slate-500 truncate">
+                            {card.label}
+                          </p>
+                          <p
+                            className={`mt-1 text-2xl sm:text-3xl font-bold tabular-nums tracking-tight leading-none ${card.valueClass}`}
+                          >
+                            {card.value}
+                          </p>
+                        </div>
+                        <ArrowUpRight
+                          className="h-4 w-4 text-slate-300 group-hover:text-[#0D9488] group-hover:translate-x-0.5 group-hover:-translate-y-0.5 transition-all shrink-0 mb-1"
+                          aria-hidden="true"
+                        />
+                      </div>
+                      <div className="h-1.5 w-full rounded-full bg-slate-100 overflow-hidden">
+                        <div
+                          className="h-full rounded-full transition-all duration-500"
+                          style={{
+                            width: `${card.value > 0 ? Math.max(card.ratio, 8) : 0}%`,
+                            backgroundColor: card.barColor,
+                          }}
+                        />
+                      </div>
+                      <p className="text-[11px] text-slate-500 truncate">{card.sub}</p>
+                    </div>
+                  </button>
+                );
+              })}
             </div>
+          </section>
+
+          <section className="cc-card p-5 sm:p-6 space-y-5">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-4 border-b border-slate-100">
+              <div className="flex items-center gap-4">
+                <CircularProgressRing
+                  percent={myProgressPct}
+                  size={68}
+                  strokeWidth={7}
+                  color="#0D9488"
+                  label="Progres Tugas"
+                  sublabel="Selesai"
+                />
+                <div>
+                  <h3 className="text-base font-bold text-[#0F172A]">Tugas Aktif Anda</h3>
+                  <p className="text-xs text-slate-500 mt-0.5">
+                    {myCompletedCount} selesai dari {myTotalCount} tugas · {overdueTugas.length} terlambat.
+                  </p>
+                </div>
+              </div>
             <button
               type="button"
               onClick={() => onNavigate('tugas')}
@@ -963,7 +1097,8 @@ export const BerandaView: React.FC<BerandaViewProps> = ({
               </li>
             )}
           </ul>
-        </section>
+          </section>
+        </>
       )}
 
       {/* 5. Ringkasan Armada Master + Informasi Sistem & Akses Cepat */}
@@ -1055,19 +1190,40 @@ export const BerandaView: React.FC<BerandaViewProps> = ({
                   {cacheUpdatedAt ? formatTanggalID(cacheUpdatedAt, true) : 'Baru saja'}
                 </dd>
               </div>
-              <div className="py-3 flex items-center justify-between gap-4">
-                <dt className="text-slate-600 flex items-center gap-2.5">
-                  <MonitorPlay className="h-4 w-4 text-[#0D9488] shrink-0" aria-hidden="true" />
-                  Data Tayang Terakhir
-                </dt>
-                <dd
-                  className={`font-medium tabular-nums text-right ${
-                    lastUploadDate ? 'text-[#0F172A]' : 'text-amber-700'
-                  }`}
-                >
-                  {lastUploadDate ? formatTanggalID(lastUploadDate) : 'Belum ada'}
-                </dd>
-              </div>
+              {!isFieldOnly ? (
+                <div className="py-3 flex items-center justify-between gap-4">
+                  <dt className="text-slate-600 flex items-center gap-2.5">
+                    <MonitorPlay className="h-4 w-4 text-[#0D9488] shrink-0" aria-hidden="true" />
+                    Data Tayang Terakhir
+                  </dt>
+                  <dd
+                    className={`font-medium tabular-nums text-right ${
+                      lastUploadDate ? 'text-[#0F172A]' : 'text-amber-700'
+                    }`}
+                  >
+                    {lastUploadDate ? formatTanggalID(lastUploadDate) : 'Belum ada'}
+                  </dd>
+                </div>
+              ) : (
+                <div className="py-3 flex items-center justify-between gap-4">
+                  <dt className="text-slate-600 flex items-center gap-2.5">
+                    <UploadCloud
+                      className={`h-4 w-4 shrink-0 ${
+                        pendingQueueCount > 0 ? 'text-amber-600' : 'text-emerald-600'
+                      }`}
+                      aria-hidden="true"
+                    />
+                    Antrean Unggah Offline
+                  </dt>
+                  <dd
+                    className={`font-semibold tabular-nums text-right ${
+                      pendingQueueCount > 0 ? 'text-amber-700' : 'text-emerald-700'
+                    }`}
+                  >
+                    {pendingQueueCount > 0 ? `${pendingQueueCount} item menunggu` : 'Semua terkirim'}
+                  </dd>
+                </div>
+              )}
               {user.peran === 'ADMIN' && (
                 <div className="py-3 flex items-center justify-between gap-4">
                   <dt className="text-slate-600 flex items-center gap-2.5">
@@ -1082,7 +1238,7 @@ export const BerandaView: React.FC<BerandaViewProps> = ({
             </dl>
           </div>
 
-          {!isFieldOnly && (
+          {!isFieldOnly ? (
             <div className="pt-4 border-t border-slate-100">
               <p className="text-xs font-bold text-[#0F172A] mb-3">Akses Cepat</p>
               <div className="grid grid-cols-2 gap-2.5">
@@ -1129,6 +1285,40 @@ export const BerandaView: React.FC<BerandaViewProps> = ({
                     </button>
                   );
                 })}
+              </div>
+            </div>
+          ) : (
+            <div className="pt-4 border-t border-slate-100">
+              <p className="text-xs font-bold text-[#0F172A] mb-3">Akses Cepat Lapangan</p>
+              <div className="grid grid-cols-2 gap-2.5">
+                <button
+                  type="button"
+                  onClick={() => onNavigate('tugas')}
+                  className="group text-left rounded-xl border border-slate-200 bg-slate-50/75 p-3 hover:bg-white hover:border-[#0D9488]/45 hover:shadow-xs transition-all min-h-[70px]"
+                >
+                  <CalendarClock
+                    className="h-4 w-4 text-[#1E3A5F] group-hover:text-[#0D9488] transition-colors mb-2"
+                    aria-hidden="true"
+                  />
+                  <p className="text-xs font-semibold text-[#0F172A] truncate">Tugas Saya</p>
+                  <p className="text-[11px] text-slate-500 truncate mt-0.5">
+                    {myActiveTasks.length} tugas aktif
+                  </p>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => onNavigate('antrean')}
+                  className="group text-left rounded-xl border border-slate-200 bg-slate-50/75 p-3 hover:bg-white hover:border-[#0D9488]/45 hover:shadow-xs transition-all min-h-[70px]"
+                >
+                  <UploadCloud
+                    className="h-4 w-4 text-[#1E3A5F] group-hover:text-[#0D9488] transition-colors mb-2"
+                    aria-hidden="true"
+                  />
+                  <p className="text-xs font-semibold text-[#0F172A] truncate">Antrean Unggah</p>
+                  <p className="text-[11px] text-slate-500 truncate mt-0.5">
+                    {pendingQueueCount > 0 ? `${pendingQueueCount} menunggu kirim` : 'Sinkronisasi offline'}
+                  </p>
+                </button>
               </div>
             </div>
           )}
