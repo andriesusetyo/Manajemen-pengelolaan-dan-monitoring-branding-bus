@@ -195,7 +195,7 @@ export const EksekusiTugasModal: React.FC<EksekusiTugasModalProps> = ({
 
   // Unlock modal
   const [showUnlock, setShowUnlock] = useState(false);
-  const [unlockAlasan, setUnlockAlasan] = useState(alasanRevisiList[0]?.id || '');
+  const [unlockAlasan, setUnlockAlasan] = useState('');
   const [unlockNote, setUnlockNote] = useState('');
 
   // PDF preview & submit

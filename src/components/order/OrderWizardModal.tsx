@@ -53,17 +53,17 @@ export const OrderWizardModal: React.FC<OrderWizardModalProps> = ({
   })();
 
   const [step, setStep] = useState<1 | 2 | 3>(1);
-  const [agencyId, setAgencyId] = useState(activeAgency[0]?.id || '');
-  const [salesId, setSalesId] = useState(activeSales[0]?.id || '');
+  const [agencyId, setAgencyId] = useState('');
+  const [salesId, setSalesId] = useState('');
   const [tanggalOrder, setTanggalOrder] = useState(today);
   const [catatan, setCatatan] = useState('');
 
   const createEmptyLine = (): DraftBaris => ({
     tempId: 'ln-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 6),
     brand: '',
-    rute_id: activeRute[0]?.id || '',
-    tipe_bus_id: activeTipe[0]?.id || '',
-    media_ids: activeMedia[0] ? [activeMedia[0].id] : [],
+    rute_id: '',
+    tipe_bus_id: '',
+    media_ids: [],
     jumlah_unit: 1,
     tanggal_awal: today,
     tanggal_akhir: nextMonth,
@@ -201,6 +201,7 @@ export const OrderWizardModal: React.FC<OrderWizardModalProps> = ({
                   onChange={(e) => handleAgencyChange(e.target.value)}
                   className="w-full rounded-lg border border-slate-300 px-3.5 py-2.5 text-sm min-h-[44px]"
                 >
+                  <option value="">Pilih Agency / Mitra...</option>
                   {activeAgency.map((a) => (
                     <option key={a.id} value={a.id}>{a.nama}</option>
                   ))}
@@ -215,7 +216,7 @@ export const OrderWizardModal: React.FC<OrderWizardModalProps> = ({
                   onChange={(e) => setSalesId(e.target.value)}
                   className="w-full rounded-lg border border-slate-300 px-3.5 py-2.5 text-sm min-h-[44px]"
                 >
-                  <option value="">-- Pilih Sales --</option>
+                  <option value="">Pilih Sales...</option>
                   {activeSales.map((s) => (
                     <option key={s.id} value={s.id}>
                       {s.nama}
@@ -325,6 +326,7 @@ export const OrderWizardModal: React.FC<OrderWizardModalProps> = ({
                           onChange={(e) => updateLine(ln.tempId, { rute_id: e.target.value })}
                           className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm min-h-[40px]"
                         >
+                          <option value="">Pilih Rute...</option>
                           {activeRute.map((r) => (
                             <option key={r.id} value={r.id}>{r.kode_rute} — {r.nama_rute}</option>
                           ))}
@@ -337,6 +339,7 @@ export const OrderWizardModal: React.FC<OrderWizardModalProps> = ({
                           onChange={(e) => updateLine(ln.tempId, { tipe_bus_id: e.target.value, armada_ids: [] })}
                           className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm min-h-[40px]"
                         >
+                          <option value="">Pilih Tipe Bus...</option>
                           {activeTipe.map((t) => (
                             <option key={t.id} value={t.id}>{t.nama}</option>
                           ))}

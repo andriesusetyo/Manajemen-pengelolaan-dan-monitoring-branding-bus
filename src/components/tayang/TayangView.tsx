@@ -112,7 +112,7 @@ export const TayangView: React.FC<TayangViewProps> = ({ data, onPatch, onNotify 
   const [replaceAlasan, setReplaceAlasan] = useState('');
   const [replaceNote, setReplaceNote] = useState('');
   const [replaceBuatTugas, setReplaceBuatTugas] = useState(true);
-  const [replaceDepoId, setReplaceDepoId] = useState(master.DepoPool[0]?.id || '');
+  const [replaceDepoId, setReplaceDepoId] = useState('');
 
   const [savingDecision, setSavingDecision] = useState(false);
 
@@ -947,7 +947,7 @@ export const TayangView: React.FC<TayangViewProps> = ({ data, onPatch, onNotify 
                                     type="button"
                                     onClick={() => {
                                       setHoldTarget(row);
-                                      setHoldAlasan(alasanByKat('TAHAN_TAYANG')[0]?.id || '');
+                                      setHoldAlasan('');
                                       setHoldNote('');
                                     }}
                                     className="inline-flex items-center gap-1 rounded border border-red-200 bg-red-50 px-2.5 py-1 text-[11px] font-semibold text-red-800 hover:bg-red-100 min-h-[30px]"
@@ -1049,7 +1049,7 @@ export const TayangView: React.FC<TayangViewProps> = ({ data, onPatch, onNotify 
                         onClick={() => {
                           setExtendTarget(item);
                           setExtendTambahan('5');
-                          setExtendAlasan(alasanByKat('PERPANJANG')[0]?.id || '');
+                          setExtendAlasan('');
                           setExtendNote('');
                         }}
                         className="inline-flex items-center gap-1.5 rounded-lg border border-[#005EA8] bg-white px-3 py-1.5 text-xs font-semibold text-[#005EA8] hover:bg-[#005EA8]/5 min-h-[38px]"
@@ -1063,7 +1063,8 @@ export const TayangView: React.FC<TayangViewProps> = ({ data, onPatch, onNotify 
                           setReplaceTarget(item);
                           setReplaceArmadaId('');
                           setReplaceTanggal(todayWIB());
-                          setReplaceAlasan(alasanByKat('GANTI_BUS')[0]?.id || '');
+                          setReplaceAlasan('');
+                          setReplaceDepoId('');
                           setReplaceNote('');
                           setReplaceBuatTugas(true);
                         }}
@@ -1077,7 +1078,7 @@ export const TayangView: React.FC<TayangViewProps> = ({ data, onPatch, onNotify 
                         onClick={() => {
                           setStopTarget(item);
                           setStopTanggal(todayWIB());
-                          setStopAlasan(alasanByKat('STOP')[0]?.id || '');
+                          setStopAlasan('');
                           setStopNote('');
                         }}
                         className="inline-flex items-center gap-1.5 rounded-lg border border-red-200 bg-red-50 px-3 py-1.5 text-xs font-semibold text-red-800 hover:bg-red-100 min-h-[38px]"
@@ -1224,7 +1225,8 @@ export const TayangView: React.FC<TayangViewProps> = ({ data, onPatch, onNotify 
                 </div>
                 <div>
                   <label className="block text-xs font-semibold text-slate-800 mb-1">Depo / Pool</label>
-                  <SearchableSelect value={replaceDepoId} onChange={(e) => setReplaceDepoId(e.target.value)} className="w-full rounded-lg border border-slate-300 px-2.5 py-2 text-xs min-h-[40px]">
+                  <SearchableSelect required={replaceBuatTugas} value={replaceDepoId} onChange={(e) => setReplaceDepoId(e.target.value)} className="w-full rounded-lg border border-slate-300 px-2.5 py-2 text-xs min-h-[40px]">
+                    <option value="">Pilih Depo / Pool...</option>
                     {master.DepoPool.filter((d) => d.aktif).map((d) => <option key={d.id} value={d.id}>{d.nama}</option>)}
                   </SearchableSelect>
                 </div>

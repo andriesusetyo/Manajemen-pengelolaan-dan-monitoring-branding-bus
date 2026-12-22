@@ -246,7 +246,7 @@ export const PersetujuanBAView: React.FC<PersetujuanBAViewProps> = ({
                       type="button"
                       onClick={() => {
                         setRejectTarget(ba);
-                        setRejectAlasan(alasanRevisiList[0]?.id || '');
+                        setRejectAlasan('');
                         setRejectNote('');
                       }}
                       className="inline-flex items-center gap-1.5 rounded-lg border border-amber-300 bg-amber-50 px-3 py-1.5 text-xs font-semibold text-amber-900 hover:bg-amber-100 min-h-[38px]"
@@ -421,7 +421,7 @@ export const PersetujuanBAView: React.FC<PersetujuanBAViewProps> = ({
                   type="button"
                   onClick={() => {
                     setRejectTarget(selectedBA);
-                    setRejectAlasan(alasanRevisiList[0]?.id || '');
+                    setRejectAlasan('');
                     setRejectNote('');
                   }}
                   className="inline-flex items-center gap-1.5 rounded-lg border border-amber-300 bg-amber-50 px-4 py-2 text-xs font-semibold text-amber-900 min-h-[40px]"

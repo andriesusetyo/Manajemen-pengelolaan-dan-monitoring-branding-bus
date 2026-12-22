@@ -58,7 +58,7 @@ export const OrderView: React.FC<OrderViewProps> = ({
     jenis: 'PEMASANGAN' | 'PELEPASAN';
   } | null>(null);
   const [schedDate, setSchedDate] = useState(todayWIB());
-  const [schedDepo, setSchedDepo] = useState(master.DepoPool.find((d) => d.aktif)?.id || '');
+  const [schedDepo, setSchedDepo] = useState('');
   const [schedPetugas, setSchedPetugas] = useState('');
   const [savingSched, setSavingSched] = useState(false);
 
@@ -308,7 +308,7 @@ export const OrderView: React.FC<OrderViewProps> = ({
                                   jenis: needsLepas ? 'PELEPASAN' : 'PEMASANGAN',
                                 });
                                 setSchedDate(todayWIB());
-                                setSchedDepo(master.DepoPool.find((d) => d.aktif)?.id || '');
+                                setSchedDepo('');
                                 setSchedPetugas('');
                               }}
                               className="inline-flex items-center gap-1.5 rounded-lg bg-[#005EA8] px-3 py-1.5 text-xs font-semibold text-white hover:bg-[#0B3A6E] min-h-[36px] whitespace-nowrap"
@@ -429,6 +429,7 @@ export const OrderView: React.FC<OrderViewProps> = ({
                     onChange={(e) => setSchedDepo(e.target.value)}
                     className="w-full rounded-lg border border-slate-300 px-3.5 py-2 text-sm min-h-[42px]"
                   >
+                    <option value="">Pilih Depo / Pool...</option>
                     {master.DepoPool.filter((d) => d.aktif).map((d) => (
                       <option key={d.id} value={d.id}>{d.nama}</option>
                     ))}

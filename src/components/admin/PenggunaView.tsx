@@ -114,7 +114,7 @@ export const PenggunaView: React.FC<PenggunaViewProps> = ({
             setEditing({
               nama: '',
               username: '',
-              peran: 'PETUGAS' as UserRole,
+              peran: '' as UserRole,
               nik: '',
               bidang: 'Operasional Lapangan',
             })
@@ -291,10 +291,12 @@ export const PenggunaView: React.FC<PenggunaViewProps> = ({
               <div>
                 <label className="block text-sm font-medium text-slate-800 mb-1">Peran</label>
                 <SearchableSelect
-                  value={editing.peran || 'PETUGAS'}
+                  required
+                  value={editing.peran || ''}
                   onChange={(e) => setEditing({ ...editing, peran: e.target.value as UserRole })}
                   className="w-full rounded-lg border border-slate-300 px-3.5 py-2 text-sm min-h-[42px]"
                 >
+                  <option value="">Pilih Peran...</option>
                   <option value="ADMIN">Admin (Akses Penuh)</option>
                   <option value="KOORDINATOR">Koordinator (Kantor)</option>
                   <option value="PETUGAS">Petugas Lapangan (Mobile)</option>

@@ -161,27 +161,27 @@ export const MasterDataView: React.FC<MasterDataViewProps> = ({
       TipeBus: { nama: '' },
       JenisBus: {
         label: '',
-        tipe_bus_id: master.TipeBus.find((t) => t.aktif)?.id || '',
-        operator_id: master.Operator.find((o) => o.aktif)?.id || '',
+        tipe_bus_id: '',
+        operator_id: '',
       },
       Armada: {
         nomor_body: '',
         jenis_bus_id: '',
-        _tipe_bus_id: master.TipeBus.find((t) => t.aktif)?.id || '',
+        _tipe_bus_id: '',
         _jenis_label: '',
-        _operator_id: master.Operator.find((o) => o.aktif)?.id || '',
+        _operator_id: '',
       },
       Rute: { kode_rute: '', nama_rute: '', layanan: 'BRT' },
       Renop: {
-        rute_id: master.Rute.find((r) => r.aktif)?.id || '',
-        jenis_bus_id: master.JenisBus.find((j) => j.aktif)?.id || '',
+        rute_id: '',
+        jenis_bus_id: '',
         jumlah: 1,
       },
-      Media: { kategori: 'INTERIOR' as MediaKategori, nama: '', eksklusif: false },
+      Media: { kategori: '' as MediaKategori, nama: '', eksklusif: false },
       Agency: { nama: '', pic: '', telepon: '', alamat: '' },
       Sales: { nama: '', nik: '', telepon: '' },
       DepoPool: { nama: '' },
-      AlasanPerubahan: { nama: '', kategori: 'JADWAL' as AlasanKategori },
+      AlasanPerubahan: { nama: '', kategori: '' as AlasanKategori },
       JenisKerusakan: { nama: '' },
       ChecklistNote: { teks: '', urutan: rawRows.length + 1 },
     };
@@ -826,7 +826,7 @@ export const MasterDataView: React.FC<MasterDataViewProps> = ({
                       onChange={(e) => setEditing({ ...editing, _tipe_bus_id: e.target.value })}
                       className="w-full rounded-lg border border-slate-300 px-3.5 py-2 text-sm min-h-[42px]"
                     >
-                      <option value="">-- Pilih Tipe Bus --</option>
+                      <option value="">Pilih Tipe Bus...</option>
                       {master.TipeBus.filter((t) => t.aktif).map((t) => (
                         <option key={t.id} value={t.id}>{t.nama}</option>
                       ))}
@@ -874,7 +874,7 @@ export const MasterDataView: React.FC<MasterDataViewProps> = ({
                       onChange={(e) => setEditing({ ...editing, _operator_id: e.target.value })}
                       className="w-full rounded-lg border border-slate-300 px-3.5 py-2 text-sm min-h-[42px]"
                     >
-                      <option value="">-- Pilih Operator --</option>
+                      <option value="">Pilih Operator...</option>
                       {master.Operator.filter((o) => o.aktif).map((o) => (
                         <option key={o.id} value={o.id}>{o.nama}</option>
                       ))}
@@ -909,6 +909,7 @@ export const MasterDataView: React.FC<MasterDataViewProps> = ({
                       onChange={(e) => setEditing({ ...editing, tipe_bus_id: e.target.value })}
                       className="w-full rounded-lg border border-slate-300 px-3.5 py-2 text-sm min-h-[42px]"
                     >
+                      <option value="">Pilih Tipe Bus...</option>
                       {master.TipeBus.filter((t) => t.aktif).map((t) => (
                         <option key={t.id} value={t.id}>{t.nama}</option>
                       ))}
@@ -922,6 +923,7 @@ export const MasterDataView: React.FC<MasterDataViewProps> = ({
                       onChange={(e) => setEditing({ ...editing, operator_id: e.target.value })}
                       className="w-full rounded-lg border border-slate-300 px-3.5 py-2 text-sm min-h-[42px]"
                     >
+                      <option value="">Pilih Operator...</option>
                       {master.Operator.filter((o) => o.aktif).map((o) => (
                         <option key={o.id} value={o.id}>{o.nama}</option>
                       ))}
@@ -976,6 +978,7 @@ export const MasterDataView: React.FC<MasterDataViewProps> = ({
                       onChange={(e) => setEditing({ ...editing, rute_id: e.target.value })}
                       className="w-full rounded-lg border border-slate-300 px-3.5 py-2 text-sm min-h-[42px]"
                     >
+                      <option value="">Pilih Rute...</option>
                       {master.Rute.filter((r) => r.aktif).map((r) => (
                         <option key={r.id} value={r.id}>{r.kode_rute} — {r.nama_rute}</option>
                       ))}
@@ -989,6 +992,7 @@ export const MasterDataView: React.FC<MasterDataViewProps> = ({
                       onChange={(e) => setEditing({ ...editing, jenis_bus_id: e.target.value })}
                       className="w-full rounded-lg border border-slate-300 px-3.5 py-2 text-sm min-h-[42px]"
                     >
+                      <option value="">Pilih Jenis Bus...</option>
                       {master.JenisBus.filter((j) => j.aktif).map((j) => (
                         <option key={j.id} value={j.id}>{j.label}</option>
                       ))}
@@ -1046,7 +1050,8 @@ export const MasterDataView: React.FC<MasterDataViewProps> = ({
                       />
                     ) : (
                       <SearchableSelect
-                        value={String(editing.kategori || mediaKategoriOptions[0] || 'INTERIOR')}
+                        required
+                        value={String(editing.kategori || '')}
                         onChange={(e) => {
                           if (e.target.value === '__NEW__') {
                             setAddingCustomKategori(true);
@@ -1057,6 +1062,7 @@ export const MasterDataView: React.FC<MasterDataViewProps> = ({
                         }}
                         className="w-full rounded-lg border border-slate-300 px-3.5 py-2 text-sm min-h-[42px]"
                       >
+                        <option value="">Pilih Kategori...</option>
                         {mediaKategoriOptions.map((kat) => (
                           <option key={kat} value={kat}>
                             {formatMediaKategori(kat)}
@@ -1178,10 +1184,12 @@ export const MasterDataView: React.FC<MasterDataViewProps> = ({
                   <div>
                     <label className="block text-sm font-medium text-slate-800 mb-1">Kategori</label>
                     <SearchableSelect
-                      value={String(editing.kategori || 'JADWAL')}
+                      required
+                      value={String(editing.kategori || '')}
                       onChange={(e) => setEditing({ ...editing, kategori: e.target.value })}
                       className="w-full rounded-lg border border-slate-300 px-3.5 py-2 text-sm min-h-[42px]"
                     >
+                      <option value="">Pilih Kategori...</option>
                       {Object.entries(ALASAN_KATEGORI_LABEL).map(([k, lbl]) => (
                         <option key={k} value={k}>{lbl}</option>
                       ))}

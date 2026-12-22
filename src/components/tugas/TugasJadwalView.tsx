@@ -69,7 +69,7 @@ export const TugasJadwalView: React.FC<TugasJadwalViewProps> = ({
   const [newJenis, setNewJenis] = useState<TugasJenis>('PEMASANGAN');
   const [newTargetKey, setNewTargetKey] = useState(''); // `${baris_order_id}|${armada_id}`
   const [newDate, setNewDate] = useState(today);
-  const [newDepo, setNewDepo] = useState(master.DepoPool.find((d) => d.aktif)?.id || '');
+  const [newDepo, setNewDepo] = useState('');
   const [newPetugas, setNewPetugas] = useState('');
 
   const [rescheduleTarget, setRescheduleTarget] = useState<Tugas | null>(null);
@@ -477,7 +477,7 @@ export const TugasJadwalView: React.FC<TugasJadwalViewProps> = ({
                           setReschDate(t.tanggal_jadwal);
                           setReschDepo(t.depo_pool_id);
                           setReschPetugas(t.petugas_id);
-                          setReschAlasan(alasanJadwal[0]?.id || '');
+                          setReschAlasan('');
                           setReschNote('');
                         }}
                         className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50 min-h-[38px]"
@@ -492,7 +492,7 @@ export const TugasJadwalView: React.FC<TugasJadwalViewProps> = ({
                           onClick={() => {
                             setSwapTarget(t);
                             setSwapArmadaId('');
-                            setSwapAlasan(alasanGantiBus[0]?.id || '');
+                            setSwapAlasan('');
                             setSwapNote('');
                           }}
                           className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50 min-h-[38px]"
@@ -510,7 +510,7 @@ export const TugasJadwalView: React.FC<TugasJadwalViewProps> = ({
                       onClick={() => {
                         setFailTarget(t);
                         setFailDate(today);
-                        setFailAlasan(alasanJadwal[0]?.id || '');
+                        setFailAlasan('');
                         setFailNote('');
                       }}
                       className="inline-flex items-center gap-1.5 rounded-lg border border-amber-300 bg-amber-50 px-3 py-1.5 text-xs font-semibold text-amber-900 hover:bg-amber-100 min-h-[38px]"
@@ -682,6 +682,7 @@ export const TugasJadwalView: React.FC<TugasJadwalViewProps> = ({
               <div>
                 <label className="block text-sm font-medium text-slate-800 mb-1">Depo / Pool</label>
                 <SearchableSelect required value={newDepo} onChange={(e) => setNewDepo(e.target.value)} className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm min-h-[42px]">
+                  <option value="">Pilih Depo / Pool...</option>
                   {master.DepoPool.filter((d) => d.aktif).map((d) => (
                     <option key={d.id} value={d.id}>{d.nama}</option>
                   ))}
