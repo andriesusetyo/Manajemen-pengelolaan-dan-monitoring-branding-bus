@@ -151,6 +151,7 @@ export const BerandaView: React.FC<BerandaViewProps> = ({
       valueClass: 'text-[#0F172A]',
       barColor: '#0D9488',
       ratio: Math.round((myActiveTasks.length / myTotalDenom) * 100),
+      accentClass: 'card-accent-teal',
       action: () => onNavigate('tugas'),
     },
     {
@@ -166,6 +167,7 @@ export const BerandaView: React.FC<BerandaViewProps> = ({
       valueClass: overdueTugas.length > 0 ? 'text-rose-700' : 'text-[#0F172A]',
       barColor: overdueTugas.length > 0 ? '#E11D48' : '#10B981',
       ratio: Math.round((overdueTugas.length / myTotalDenom) * 100),
+      accentClass: overdueTugas.length > 0 ? 'card-accent-rose' : 'card-accent-emerald',
       action: () => onNavigate('tugas'),
     },
     {
@@ -187,6 +189,12 @@ export const BerandaView: React.FC<BerandaViewProps> = ({
       valueClass: myRevisionCount > 0 ? 'text-amber-700' : 'text-[#0F172A]',
       barColor: '#D97706',
       ratio: Math.round(((myRevisionCount + myBaSentCount) / myTotalDenom) * 100),
+      accentClass:
+        myRevisionCount > 0
+          ? 'card-accent-rose'
+          : myBaSentCount > 0
+            ? 'card-accent-amber'
+            : 'card-accent-slate',
       action: () => onNavigate('tugas'),
     },
     {
@@ -200,6 +208,7 @@ export const BerandaView: React.FC<BerandaViewProps> = ({
       valueClass: 'text-[#0F172A]',
       barColor: '#10B981',
       ratio: myProgressPct,
+      accentClass: 'card-accent-emerald',
       action: () => onNavigate('tugas'),
     },
   ];
@@ -241,6 +250,7 @@ export const BerandaView: React.FC<BerandaViewProps> = ({
       icon: ClipboardList,
       iconClass: 'bg-[#1E3A5F]/10 text-[#1E3A5F]',
       valueClass: 'text-[#0F172A]',
+      accentClass: 'card-accent-blue',
       action: () => onNavigate('order'),
     },
     {
@@ -257,6 +267,7 @@ export const BerandaView: React.FC<BerandaViewProps> = ({
       icon: Bus,
       iconClass: 'bg-teal-50 text-[#0D9488]',
       valueClass: 'text-[#0F172A]',
+      accentClass: 'card-accent-teal',
       action: () => onNavigate('order'),
     },
     {
@@ -274,6 +285,7 @@ export const BerandaView: React.FC<BerandaViewProps> = ({
       iconClass:
         needDecisionCount > 0 ? 'bg-amber-50 text-amber-700' : 'bg-emerald-50 text-emerald-700',
       valueClass: needDecisionCount > 0 ? 'text-amber-700' : 'text-[#0F172A]',
+      accentClass: needDecisionCount > 0 ? 'card-accent-amber' : 'card-accent-emerald',
       action: () => onNavigate('tayang'),
     },
     {
@@ -294,6 +306,7 @@ export const BerandaView: React.FC<BerandaViewProps> = ({
       iconClass:
         baWaitingCount > 0 ? 'bg-rose-50 text-rose-600' : 'bg-emerald-50 text-emerald-700',
       valueClass: baWaitingCount > 0 ? 'text-rose-700' : 'text-[#0F172A]',
+      accentClass: baWaitingCount > 0 ? 'card-accent-rose' : 'card-accent-emerald',
       action: () => onNavigate('persetujuan'),
     },
   ];
@@ -311,6 +324,7 @@ export const BerandaView: React.FC<BerandaViewProps> = ({
       detail: `${overdueLines.length} baris lewat tanggal akhir`,
       detailTone: overdueLines.length > 0 ? 'text-rose-600' : 'text-emerald-700',
       cta: 'Kelola Order',
+      accentClass: 'card-accent-blue',
       target: 'order' as NavSection,
     },
     {
@@ -328,6 +342,7 @@ export const BerandaView: React.FC<BerandaViewProps> = ({
         overdueTugas.length > 0 ? `${overdueTugas.length} tugas terlambat` : 'Tidak ada yang terlambat',
       detailTone: overdueTugas.length > 0 ? 'text-rose-600' : 'text-emerald-700',
       cta: 'Buka Tugas',
+      accentClass: 'card-accent-teal',
       target: 'tugas' as NavSection,
     },
     {
@@ -347,6 +362,7 @@ export const BerandaView: React.FC<BerandaViewProps> = ({
           : 'Semua BA sudah ditinjau',
       detailTone: baWaitingCount > 0 ? 'text-amber-700' : 'text-emerald-700',
       cta: 'Tinjau BA',
+      accentClass: baWaitingCount > 0 || waitingBACount > 0 ? 'card-accent-amber' : 'card-accent-emerald',
       target: 'persetujuan' as NavSection,
     },
     {
@@ -377,6 +393,7 @@ export const BerandaView: React.FC<BerandaViewProps> = ({
             : 'Menunggu unggahan harian',
       detailTone: heldTayangCount > 0 ? 'text-rose-600' : 'text-slate-500',
       cta: 'Cek Tayang',
+      accentClass: heldTayangCount > 0 ? 'card-accent-rose' : 'card-accent-emerald',
       target: 'tayang' as NavSection,
     },
   ];
@@ -600,7 +617,7 @@ export const BerandaView: React.FC<BerandaViewProps> = ({
                     key={card.label}
                     type="button"
                     onClick={card.action}
-                    className="group text-left cc-card-hover p-4 sm:p-5 flex flex-col justify-between gap-3.5"
+                    className={`group text-left cc-card-hover ${card.accentClass} p-4 sm:p-5 flex flex-col justify-between gap-3.5`}
                   >
                     <div className="flex items-start justify-between gap-2.5">
                       <span
@@ -676,7 +693,7 @@ export const BerandaView: React.FC<BerandaViewProps> = ({
                 return (
                   <div
                     key={mod.key}
-                    className="cc-card-hover p-4 sm:p-5 flex flex-col justify-between gap-4"
+                    className={`cc-card-hover ${mod.accentClass} p-4 sm:p-5 flex flex-col justify-between gap-4`}
                   >
                     <div className="flex items-center gap-4">
                       <CircularProgressRing
@@ -729,7 +746,10 @@ export const BerandaView: React.FC<BerandaViewProps> = ({
           </section>
 
           {/* 4. Tabel / Daftar Isu & Prioritas dengan Filter Cepat */}
-          <section aria-label="Daftar isu dan prioritas" className="cc-card overflow-hidden">
+          <section
+            aria-label="Daftar isu dan prioritas"
+            className={`cc-card ${priorityItems.length > 0 ? 'card-accent-rose' : 'card-accent-emerald'} overflow-hidden`}
+          >
             <div className="p-5 sm:p-6 border-b border-slate-100 flex flex-col xl:flex-row xl:items-center justify-between gap-4">
               <div>
                 <div className="flex items-center gap-2">
@@ -971,7 +991,7 @@ export const BerandaView: React.FC<BerandaViewProps> = ({
                     key={card.label}
                     type="button"
                     onClick={card.action}
-                    className="group text-left cc-card-hover p-4 sm:p-5 flex flex-col justify-between gap-3.5"
+                    className={`group text-left cc-card-hover ${card.accentClass} p-4 sm:p-5 flex flex-col justify-between gap-3.5`}
                   >
                     <div className="flex items-start justify-between gap-2.5">
                       <span
@@ -1020,7 +1040,7 @@ export const BerandaView: React.FC<BerandaViewProps> = ({
             </div>
           </section>
 
-          <section className="cc-card p-5 sm:p-6 space-y-5">
+          <section className="cc-card card-accent-teal p-5 sm:p-6 space-y-5">
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-4 border-b border-slate-100">
               <div className="flex items-center gap-4">
                 <CircularProgressRing
@@ -1104,7 +1124,7 @@ export const BerandaView: React.FC<BerandaViewProps> = ({
       {/* 5. Ringkasan Armada Master + Informasi Sistem & Akses Cepat */}
       <section className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-stretch">
         {!isFieldOnly && (
-          <div className="lg:col-span-7 cc-card p-5 sm:p-6 flex flex-col justify-between gap-5">
+          <div className="lg:col-span-7 cc-card card-accent-indigo p-5 sm:p-6 flex flex-col justify-between gap-5">
             <div>
               <div className="flex items-center justify-between gap-2 pb-3 border-b border-slate-100">
                 <div>
@@ -1149,7 +1169,7 @@ export const BerandaView: React.FC<BerandaViewProps> = ({
         <div
           className={`${
             !isFieldOnly ? 'lg:col-span-5' : 'lg:col-span-12'
-          } cc-card p-5 sm:p-6 flex flex-col justify-between gap-5`}
+          } cc-card card-accent-blue p-5 sm:p-6 flex flex-col justify-between gap-5`}
         >
           <div>
             <div className="pb-3 border-b border-slate-100 mb-2">

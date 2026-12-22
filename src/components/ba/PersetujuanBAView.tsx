@@ -187,7 +187,7 @@ export const PersetujuanBAView: React.FC<PersetujuanBAViewProps> = ({
       </div>
 
       {/* Daftar BA */}
-      <div className="rounded-xl border border-slate-200 bg-white divide-y divide-slate-100">
+      <div className="rounded-xl border border-slate-200 bg-white card-accent-amber divide-y divide-slate-100">
         {filtered.map((ba) => {
           const t = tugasMap.get(ba.tugas_id);
           const bo = t ? boMap.get(t.baris_order_id) : undefined;

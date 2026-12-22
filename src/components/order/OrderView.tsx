@@ -43,13 +43,13 @@ const INSTALLED_UNIT_STATUSES = new Set<UnitMedia['status']>([
   'DIGANTI',
 ]);
 
-const ORDER_STATUS_META: Record<OrderStatus, { label: string; textClass: string }> = {
-  PERSIAPAN: { label: ORDER_STATUS_LABEL.PERSIAPAN, textClass: 'text-slate-600' },
-  PROSES_PASANG: { label: ORDER_STATUS_LABEL.PROSES_PASANG, textClass: 'text-[#005EA8]' },
-  SIAP_TAYANG: { label: ORDER_STATUS_LABEL.SIAP_TAYANG, textClass: 'text-amber-700' },
-  AKTIF_TAYANG: { label: ORDER_STATUS_LABEL.AKTIF_TAYANG, textClass: 'text-teal-700' },
-  SELESAI: { label: ORDER_STATUS_LABEL.SELESAI, textClass: 'text-emerald-700' },
-  DIBATALKAN: { label: ORDER_STATUS_LABEL.DIBATALKAN, textClass: 'text-red-700' },
+const ORDER_STATUS_META: Record<OrderStatus, { label: string; textClass: string; accentClass: string }> = {
+  PERSIAPAN: { label: ORDER_STATUS_LABEL.PERSIAPAN, textClass: 'text-slate-600', accentClass: 'card-accent-slate' },
+  PROSES_PASANG: { label: ORDER_STATUS_LABEL.PROSES_PASANG, textClass: 'text-[#005EA8]', accentClass: 'card-accent-blue' },
+  SIAP_TAYANG: { label: ORDER_STATUS_LABEL.SIAP_TAYANG, textClass: 'text-amber-700', accentClass: 'card-accent-amber' },
+  AKTIF_TAYANG: { label: ORDER_STATUS_LABEL.AKTIF_TAYANG, textClass: 'text-teal-700', accentClass: 'card-accent-teal' },
+  SELESAI: { label: ORDER_STATUS_LABEL.SELESAI, textClass: 'text-emerald-700', accentClass: 'card-accent-emerald' },
+  DIBATALKAN: { label: ORDER_STATUS_LABEL.DIBATALKAN, textClass: 'text-red-700', accentClass: 'card-accent-rose' },
 };
 
 const ORDER_FILTER_OPTIONS: Array<'SEMUA' | OrderStatus> = [
@@ -264,7 +264,7 @@ export const OrderView: React.FC<OrderViewProps> = ({
           </span>
         </div>
 
-        <section className="rounded-xl border border-slate-200 bg-white p-6">
+        <section className={`rounded-xl border border-slate-200 bg-white ${orderStatusMeta.accentClass} p-6`}>
           <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-4">
             <div>
               <p className="font-mono text-sm font-bold text-[#0B3A6E]">{selectedOrder.no_order}</p>
@@ -315,7 +315,10 @@ export const OrderView: React.FC<OrderViewProps> = ({
             const overdueDays = isOverdue ? diffDaysISO(today, ln.tanggal_akhir) : 0;
 
             return (
-              <section key={ln.id} className="rounded-xl border border-slate-200 bg-white overflow-hidden">
+              <section
+                key={ln.id}
+                className={`rounded-xl border border-slate-200 bg-white ${isOverdue ? 'card-accent-rose' : orderStatusMeta.accentClass} overflow-hidden`}
+              >
                 <div className="p-5 border-b border-slate-200 flex flex-col lg:flex-row lg:items-center justify-between gap-4 bg-slate-50/50">
                   <div>
                     <div className="flex flex-wrap items-baseline gap-x-2 gap-y-1">
@@ -792,7 +795,7 @@ export const OrderView: React.FC<OrderViewProps> = ({
         </div>
       </div>
 
-      <div className="rounded-xl border border-slate-200 bg-white overflow-hidden">
+      <div className="rounded-xl border border-slate-200 bg-white card-accent-blue overflow-hidden">
         <div className="overflow-x-auto">
           <table className="w-full text-left border-collapse text-sm">
             <thead>

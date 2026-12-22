@@ -775,7 +775,7 @@ export const TayangView: React.FC<TayangViewProps> = ({ data, onPatch, onNotify 
           </div>
 
           {/* Riwayat Unggahan */}
-          <div className="rounded-xl border border-slate-200 bg-white overflow-hidden">
+          <div className="rounded-xl border border-slate-200 bg-white card-accent-blue overflow-hidden">
             <div className="px-5 py-3.5 border-b border-slate-200">
               <h3 className="text-sm font-bold text-slate-900">Riwayat Unggahan ({unggahanList.length})</h3>
             </div>
@@ -870,7 +870,7 @@ export const TayangView: React.FC<TayangViewProps> = ({ data, onPatch, onNotify 
             </button>
           </div>
 
-          <div className="rounded-xl border border-slate-200 bg-white overflow-hidden">
+          <div className="rounded-xl border border-slate-200 bg-white card-accent-teal overflow-hidden">
             {filteredTayang.length === 0 ? (
               <p className="p-8 text-center text-sm text-slate-500">
                 Belum ada baris tayang pada filter ini. Impor file Dispatch/Realisasi lalu klik <strong>Hitung Ulang Tayang</strong>.

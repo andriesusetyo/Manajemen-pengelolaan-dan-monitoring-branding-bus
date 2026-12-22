@@ -398,7 +398,7 @@ export const TugasJadwalView: React.FC<TugasJadwalViewProps> = ({
 
       {/* Mode DAFTAR */}
       {mode === 'DAFTAR' && (
-        <div className="rounded-xl border border-slate-200 bg-white divide-y divide-slate-100">
+        <div className="rounded-xl border border-slate-200 bg-white card-accent-blue divide-y divide-slate-100">
           {filteredTugas.map((t) => {
             const bus = armadaMap.get(t.armada_id);
             const bo = boMap.get(t.baris_order_id);
@@ -547,7 +547,7 @@ export const TugasJadwalView: React.FC<TugasJadwalViewProps> = ({
 
       {/* Mode KALENDER */}
       {mode === 'KALENDER' && (
-        <div className="rounded-xl border border-slate-200 bg-white overflow-hidden">
+        <div className="rounded-xl border border-slate-200 bg-white card-accent-blue overflow-hidden">
           <div className="px-4 py-3 border-b border-slate-200 flex items-center justify-between">
             <button
               type="button"

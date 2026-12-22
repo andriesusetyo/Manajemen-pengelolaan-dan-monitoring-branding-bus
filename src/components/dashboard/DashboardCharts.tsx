@@ -141,7 +141,7 @@ export const UnitStatusDonut: React.FC<ChartSectionProps> = ({ data, onNavigate 
   const focused = hoveredKey ? segments.find((s) => s.key === hoveredKey) : null;
 
   return (
-    <div className="cc-card p-5 sm:p-6 flex flex-col justify-between gap-5 h-full">
+    <div className="cc-card card-accent-teal p-5 sm:p-6 flex flex-col justify-between gap-5 h-full">
       <div className="flex items-start justify-between gap-3 pb-3 border-b border-slate-100">
         <div>
           <h3 className="text-base font-bold text-[#0F172A]">Komposisi Unit Media</h3>
@@ -325,7 +325,7 @@ export const TayangTrendChart: React.FC<ChartSectionProps> = ({ data, onNavigate
     activeTotal > 0 && activeBucket ? Math.round((activeBucket.normal / activeTotal) * 100) : 0;
 
   return (
-    <div className="cc-card p-5 sm:p-6 flex flex-col justify-between gap-5 h-full">
+    <div className="cc-card card-accent-blue p-5 sm:p-6 flex flex-col justify-between gap-5 h-full">
       <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-3 pb-3 border-b border-slate-100">
         <div>
           <h3 className="text-base font-bold text-[#0F172A]">Tren Verifikasi Tayang Harian</h3>

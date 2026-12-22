@@ -157,7 +157,7 @@ export const PenggunaView: React.FC<PenggunaViewProps> = ({
         </div>
       )}
 
-      <div className="rounded-xl border border-slate-200 bg-white overflow-hidden">
+      <div className="rounded-xl border border-slate-200 bg-white card-accent-indigo overflow-hidden">
         <div className="overflow-x-auto">
           <table className="w-full text-left text-sm border-collapse">
             <thead>

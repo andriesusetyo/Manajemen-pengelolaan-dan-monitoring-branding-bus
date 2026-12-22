@@ -139,7 +139,7 @@ export const KetersediaanView: React.FC<KetersediaanViewProps> = ({
       </div>
 
       {/* Tabel Rute x Tipe x Media */}
-      <div className="rounded-xl border border-slate-200 bg-white overflow-hidden">
+      <div className="rounded-xl border border-slate-200 bg-white card-accent-teal overflow-hidden">
         <div className="overflow-x-auto">
           <table className="w-full text-left border-collapse text-sm">
             <thead>
@@ -231,7 +231,7 @@ export const KetersediaanView: React.FC<KetersediaanViewProps> = ({
 
       {/* Inspektor Nomor Body */}
       {inspectCell && (
-        <section className="rounded-xl border border-slate-200 bg-white p-5 sm:p-6 space-y-4">
+        <section className="rounded-xl border border-slate-200 bg-white card-accent-blue p-5 sm:p-6 space-y-4">
           <div className="flex flex-wrap items-baseline justify-between gap-2">
             <div>
               <h2 className="text-base font-bold text-slate-900">

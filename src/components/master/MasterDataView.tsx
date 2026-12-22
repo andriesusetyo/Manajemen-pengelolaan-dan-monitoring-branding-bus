@@ -683,7 +683,7 @@ export const MasterDataView: React.FC<MasterDataViewProps> = ({
           </div>
 
           {/* Tabel Data */}
-          <div className="rounded-xl border border-slate-200 bg-white overflow-hidden">
+          <div className="rounded-xl border border-slate-200 bg-white card-accent-slate overflow-hidden">
             <div className="overflow-x-auto">
               <table className="w-full text-left border-collapse text-sm">
                 <thead>

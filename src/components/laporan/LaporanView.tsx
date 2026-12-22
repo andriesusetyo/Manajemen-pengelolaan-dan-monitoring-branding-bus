@@ -160,7 +160,7 @@ export const LaporanView: React.FC<LaporanViewProps> = ({ data, onNotify }) => {
         </div>
 
         {/* Pratinjau Tabel */}
-        <div className="rounded-xl border border-slate-200 bg-white overflow-hidden">
+        <div className="rounded-xl border border-slate-200 bg-white card-accent-indigo overflow-hidden">
           {table.rows.length === 0 ? (
             <p className="p-10 text-center text-sm text-slate-500">
               Tidak ada data untuk laporan & filter yang dipilih.
