@@ -269,7 +269,7 @@ export async function createInitialDemoState(): Promise<DemoState> {
       sales_id: 'sl-1',
       pic_mitra: 'Rina Wijaya',
       catatan: 'Order contoh kampanye akhir tahun Koridor 1.',
-      status: 'BERJALAN',
+      status: 'AKTIF_TAYANG',
     },
   ];
 

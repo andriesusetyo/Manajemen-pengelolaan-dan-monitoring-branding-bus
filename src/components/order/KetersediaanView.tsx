@@ -22,7 +22,7 @@ export const KetersediaanView: React.FC<KetersediaanViewProps> = ({
   const activeRute = useMemo(
     () =>
       master.Rute.filter((r) => r.aktif).sort((a, b) =>
-        a.kode_rute.localeCompare(b.kode_rute, 'id', { numeric: true })
+        String(a.kode_rute ?? '').localeCompare(String(b.kode_rute ?? ''), 'id', { numeric: true })
       ),
     [master.Rute]
   );
@@ -67,9 +67,9 @@ export const KetersediaanView: React.FC<KetersediaanViewProps> = ({
         if (tipeFilter && tp.id !== tipeFilter) continue;
         if (
           q &&
-          !rt.kode_rute.toLowerCase().includes(q) &&
-          !rt.nama_rute.toLowerCase().includes(q) &&
-          !tp.nama.toLowerCase().includes(q)
+          !String(rt.kode_rute ?? '').toLowerCase().includes(q) &&
+          !String(rt.nama_rute ?? '').toLowerCase().includes(q) &&
+          !String(tp.nama ?? '').toLowerCase().includes(q)
         ) {
           continue;
         }
@@ -84,7 +84,7 @@ export const KetersediaanView: React.FC<KetersediaanViewProps> = ({
         out.push({
           key: `${rt.id}|${tp.id}`,
           ruteId: rt.id,
-          ruteKode: rt.kode_rute,
+          ruteKode: String(rt.kode_rute ?? ''),
           ruteNama: rt.nama_rute,
           tipeId: tp.id,
           tipeNama: tp.nama,

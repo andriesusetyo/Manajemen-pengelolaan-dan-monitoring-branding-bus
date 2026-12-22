@@ -177,7 +177,7 @@ export const OrderImportModal: React.FC<OrderImportModalProps> = ({
       const salesNikSet = new Set(
         (master.Sales || []).map((s) => s.nik.trim().toLowerCase()).filter(Boolean)
       );
-      const ruteSet = new Set(master.Rute.map((r) => r.kode_rute.trim().toUpperCase()));
+      const ruteSet = new Set(master.Rute.map((r) => String(r.kode_rute ?? '').trim().toUpperCase()));
       const tipeSet = new Set(master.TipeBus.map((t) => t.nama.trim().toLowerCase()));
       const armadaSet = new Set(master.Armada.map((a) => a.nomor_body_norm));
       const mediaSet = new Set(master.Media.map((m) => m.nama.trim().toLowerCase()));

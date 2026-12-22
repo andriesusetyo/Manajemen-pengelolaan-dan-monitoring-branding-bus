@@ -183,7 +183,7 @@ export const TayangView: React.FC<TayangViewProps> = ({ data, onPatch, onNotify 
   const filteredMonitoring = useMemo(() => {
     const q = searchMon.trim().toLowerCase();
     return unitProgressList
-      .filter((u) => !['DILEPAS', 'DIGANTI'].includes(u.unit.status) || q.length > 0)
+      .filter((u) => !['DILEPAS', 'DIGANTI', 'DIBATALKAN'].includes(u.unit.status) || q.length > 0)
       .filter((u) => {
         if (!q) return true;
         return (

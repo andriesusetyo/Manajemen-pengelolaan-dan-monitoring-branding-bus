@@ -33,6 +33,7 @@ import {
   saveOperasionalSnapshot,
   saveTayangSnapshot,
 } from './lib/db';
+import { computeOrderStatus } from './lib/availability';
 import { processUploadQueue } from './lib/offlineQueue';
 import { generateId } from './lib/utils';
 import type {
@@ -299,6 +300,28 @@ export default function App() {
     });
   };
 
+  const handleOrderCancelled = (res: { order: OrderRecord; unitMedia: UnitMedia[]; tugas: Tugas[] }) => {
+    setBootstrap((prev) => {
+      if (!prev) return prev;
+      const unitPatchMap = new Map(res.unitMedia.map((u) => [u.id, u]));
+      const tugasPatchMap = new Map(res.tugas.map((t) => [t.id, t]));
+      const next: BootstrapData = {
+        ...prev,
+        orders: prev.orders.map((o) => (o.id === res.order.id ? res.order : o)),
+        unitMedia:
+          unitPatchMap.size > 0
+            ? prev.unitMedia.map((u) => unitPatchMap.get(u.id) || u)
+            : prev.unitMedia,
+        tugas:
+          tugasPatchMap.size > 0
+            ? prev.tugas.map((t) => tugasPatchMap.get(t.id) || t)
+            : prev.tugas,
+      };
+      void saveOperasionalSnapshot(next);
+      return next;
+    });
+  };
+
   const handleOrdersImported = (res: OrderImportResult) => {
     setBootstrap((prev) => {
       if (!prev) return prev;
@@ -319,7 +342,24 @@ export default function App() {
   const handleUnitMediaAdded = (items: UnitMedia[]) => {
     setBootstrap((prev) => {
       if (!prev) return prev;
-      const next: BootstrapData = { ...prev, unitMedia: [...prev.unitMedia, ...items] };
+      const nextUnits = [...prev.unitMedia, ...items];
+      const touchedBoIds = new Set(items.map((u) => u.baris_order_id));
+      const touchedOrderIds = new Set(
+        prev.barisOrders.filter((b) => b.aktif && touchedBoIds.has(b.id)).map((b) => b.order_id)
+      );
+      const nextOrders =
+        touchedOrderIds.size > 0
+          ? prev.orders.map((o) => {
+              if (!touchedOrderIds.has(o.id)) return o;
+              const boIds = new Set(
+                prev.barisOrders.filter((b) => b.aktif && b.order_id === o.id).map((b) => b.id)
+              );
+              const unitsForOrd = nextUnits.filter((u) => u.aktif && boIds.has(u.baris_order_id));
+              const nextStatus = computeOrderStatus(o.status, unitsForOrd);
+              return nextStatus !== o.status ? { ...o, status: nextStatus } : o;
+            })
+          : prev.orders;
+      const next: BootstrapData = { ...prev, orders: nextOrders, unitMedia: nextUnits };
       void saveOperasionalSnapshot(next);
       return next;
     });
@@ -535,6 +575,7 @@ export default function App() {
             data={bootstrap}
             onOrderCreated={handleOrderCreated}
             onOrdersImported={handleOrdersImported}
+            onOrderCancelled={handleOrderCancelled}
             onUnitMediaAdded={handleUnitMediaAdded}
             onTugasCreated={handleTugasCreated}
             onNotify={notify}

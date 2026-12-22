@@ -1,6 +1,6 @@
 import { apiCall } from './api';
 import { listUploadQueue, updateUploadQueueItem, type UploadQueueItem } from './db';
-import type { BeritaAcaraRecord, FotoRecord, Tugas, UnitMedia } from '../types';
+import type { BeritaAcaraRecord, FotoRecord, OrderRecord, Tugas, UnitMedia } from '../types';
 
 export interface QueueSyncCallbacks {
   onFotoSynced?: (foto: FotoRecord) => void;
@@ -95,7 +95,7 @@ export async function processUploadQueue(
           failed++;
         }
       } else if (item.action === 'submitBeritaAcara') {
-        const res = await apiCall<{ beritaAcara: BeritaAcaraRecord; tugas: Tugas; unitMedia?: UnitMedia[] }>(
+        const res = await apiCall<{ beritaAcara: BeritaAcaraRecord; tugas: Tugas; unitMedia?: UnitMedia[]; order?: OrderRecord | null }>(
           'submitBeritaAcara',
           item.payload
         );

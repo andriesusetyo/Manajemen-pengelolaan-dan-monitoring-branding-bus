@@ -1,15 +1,19 @@
 import React, { useMemo, useState } from 'react';
-import { Plus, Search, ArrowLeft, CalendarPlus, Bus, X, Upload } from 'lucide-react';
+import { Plus, Search, ArrowLeft, CalendarPlus, Bus, X, Upload, Ban, AlertTriangle } from 'lucide-react';
 import type {
   BarisOrder,
   BootstrapData,
   OrderRecord,
+  OrderStatus,
   Tugas,
   UnitMedia,
 } from '../../types';
 import { apiCall } from '../../lib/api';
 import {
   diffDaysISO,
+  isOrderOpenStatus,
+  ORDER_STATUS_LABEL,
+  resolveOrderStatus,
   todayWIB,
   TUGAS_STATUS_LABEL,
   UNIT_STATUS_LABEL,
@@ -24,22 +28,52 @@ interface OrderViewProps {
   data: BootstrapData;
   onOrderCreated: (res: { order: OrderRecord; barisOrders: BarisOrder[]; unitMedia: UnitMedia[] }) => void;
   onOrdersImported: (res: OrderImportResult) => void;
+  onOrderCancelled: (res: { order: OrderRecord; unitMedia: UnitMedia[]; tugas: Tugas[] }) => void;
   onUnitMediaAdded: (items: UnitMedia[]) => void;
   onTugasCreated: (tugas: Tugas) => void;
   onNotify: (type: 'success' | 'error' | 'info', text: string) => void;
 }
 
+const INSTALLED_UNIT_STATUSES = new Set<UnitMedia['status']>([
+  'AKTIF',
+  'MENUNGGU_KEPUTUSAN',
+  'MENUNGGU_PELEPASAN',
+  'DIJADWALKAN_LEPAS',
+  'DILEPAS',
+  'DIGANTI',
+]);
+
+const ORDER_STATUS_META: Record<OrderStatus, { label: string; textClass: string }> = {
+  PERSIAPAN: { label: ORDER_STATUS_LABEL.PERSIAPAN, textClass: 'text-slate-600' },
+  PROSES_PASANG: { label: ORDER_STATUS_LABEL.PROSES_PASANG, textClass: 'text-[#005EA8]' },
+  SIAP_TAYANG: { label: ORDER_STATUS_LABEL.SIAP_TAYANG, textClass: 'text-amber-700' },
+  AKTIF_TAYANG: { label: ORDER_STATUS_LABEL.AKTIF_TAYANG, textClass: 'text-teal-700' },
+  SELESAI: { label: ORDER_STATUS_LABEL.SELESAI, textClass: 'text-emerald-700' },
+  DIBATALKAN: { label: ORDER_STATUS_LABEL.DIBATALKAN, textClass: 'text-red-700' },
+};
+
+const ORDER_FILTER_OPTIONS: Array<'SEMUA' | OrderStatus> = [
+  'SEMUA',
+  'PERSIAPAN',
+  'PROSES_PASANG',
+  'SIAP_TAYANG',
+  'AKTIF_TAYANG',
+  'SELESAI',
+  'DIBATALKAN',
+];
+
 export const OrderView: React.FC<OrderViewProps> = ({
   data,
   onOrderCreated,
   onOrdersImported,
+  onOrderCancelled,
   onUnitMediaAdded,
   onTugasCreated,
   onNotify,
 }) => {
   const { master, orders, barisOrders, unitMedia, tugas, petugasList } = data;
   const [search, setSearch] = useState('');
-  const [statusFilter, setStatusFilter] = useState<'SEMUA' | 'BERJALAN' | 'SELESAI'>('SEMUA');
+  const [statusFilter, setStatusFilter] = useState<'SEMUA' | OrderStatus>('SEMUA');
   const [selectedOrderId, setSelectedOrderId] = useState<string | null>(null);
   const [showWizard, setShowWizard] = useState(false);
   const [showImport, setShowImport] = useState(false);
@@ -62,6 +96,22 @@ export const OrderView: React.FC<OrderViewProps> = ({
   const [schedPetugas, setSchedPetugas] = useState('');
   const [savingSched, setSavingSched] = useState(false);
 
+  // Modal batalkan order
+  const [showCancelModal, setShowCancelModal] = useState(false);
+  const [cancelAlasanId, setCancelAlasanId] = useState('');
+  const [cancelCatatan, setCancelCatatan] = useState('');
+  const [savingCancel, setSavingCancel] = useState(false);
+
+  const alasanOptions = useMemo(() => {
+    const prio: Record<string, number> = { STOP: 0, JADWAL: 1, LAINNYA: 2 };
+    return master.AlasanPerubahan.filter((a) => a.aktif).sort((a, b) => {
+      const pa = prio[a.kategori] ?? 3;
+      const pb = prio[b.kategori] ?? 3;
+      if (pa !== pb) return pa - pb;
+      return String(a.nama ?? '').localeCompare(String(b.nama ?? ''));
+    });
+  }, [master.AlasanPerubahan]);
+
   const agencyMap = useMemo(() => new Map(master.Agency.map((a) => [a.id, a.nama])), [master.Agency]);
   const salesMap = useMemo(() => new Map((master.Sales || []).map((s) => [s.id, s])), [master.Sales]);
   const ruteMap = useMemo(() => new Map(master.Rute.map((r) => [r.id, r])), [master.Rute]);
@@ -79,7 +129,9 @@ export const OrderView: React.FC<OrderViewProps> = ({
     const q = search.trim().toLowerCase();
     return orders
       .filter((o) => o.aktif)
-      .filter((o) => (statusFilter === 'SEMUA' ? true : o.status === statusFilter))
+      .filter((o) =>
+        statusFilter === 'SEMUA' ? true : resolveOrderStatus(o, barisOrders, unitMedia) === statusFilter
+      )
       .filter((o) => {
         if (!q) return true;
         const agName = (agencyMap.get(o.agency_id) || '').toLowerCase();
@@ -96,7 +148,7 @@ export const OrderView: React.FC<OrderViewProps> = ({
           brands.includes(q)
         );
       });
-  }, [orders, statusFilter, search, agencyMap, salesMap, barisOrders]);
+  }, [orders, statusFilter, search, agencyMap, salesMap, barisOrders, unitMedia]);
 
   const selectedOrder = selectedOrderId ? orders.find((o) => o.id === selectedOrderId) : null;
   const today = todayWIB();
@@ -141,9 +193,61 @@ export const OrderView: React.FC<OrderViewProps> = ({
     setSchedulingTarget(null);
   };
 
+  const openCancelModal = () => {
+    setCancelAlasanId('');
+    setCancelCatatan('');
+    setShowCancelModal(true);
+  };
+
+  const handleConfirmCancelOrder = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!selectedOrder) return;
+    if (!cancelAlasanId) {
+      onNotify('error', 'Alasan pembatalan wajib dipilih.');
+      return;
+    }
+    setSavingCancel(true);
+    const res = await apiCall<{ order: OrderRecord; unitMedia: UnitMedia[]; tugas: Tugas[] }>(
+      'cancelOrder',
+      {
+        order_id: selectedOrder.id,
+        alasan_id: cancelAlasanId,
+        catatan: cancelCatatan.trim(),
+      }
+    );
+    setSavingCancel(false);
+    if (!res.ok || !res.data) {
+      onNotify('error', res.error || 'Gagal membatalkan order.');
+      return;
+    }
+    onOrderCancelled(res.data);
+    setShowCancelModal(false);
+    onNotify(
+      'success',
+      `Order ${res.data.order.no_order} berhasil dibatalkan (${res.data.tugas.length} tugas dibatalkan, ${res.data.unitMedia.length} unit dilepas dari kuota).`
+    );
+  };
+
   // Tampilan Detail Order
   if (selectedOrder) {
     const lines = barisOrders.filter((b) => b.aktif && b.order_id === selectedOrder.id);
+    const lineIdSet = new Set(lines.map((l) => l.id));
+    const orderUnits = unitMedia.filter((u) => u.aktif && lineIdSet.has(u.baris_order_id));
+    const orderTugas = tugas.filter((t) => t.aktif && lineIdSet.has(t.baris_order_id));
+    const installedUnitsCount = orderUnits.filter((u) => INSTALLED_UNIT_STATUSES.has(u.status)).length;
+    const approvedPasangCount = orderTugas.filter(
+      (t) => t.jenis === 'PEMASANGAN' && t.status === 'DISETUJUI'
+    ).length;
+    const hasInstalledUnits = installedUnitsCount > 0 || approvedPasangCount > 0;
+    const pendingBaUnitsCount = orderUnits.filter((u) => u.status === 'MENUNGGU_PERSETUJUAN').length;
+    const cancelableUnitsCount = orderUnits.filter((u) => u.status !== 'DIBATALKAN').length;
+    const cancelableTugasCount = orderTugas.filter(
+      (t) => !['DISETUJUI', 'DIBATALKAN'].includes(t.status)
+    ).length;
+    const resolvedStatus = resolveOrderStatus(selectedOrder, barisOrders, unitMedia);
+    const isOrderActive = isOrderOpenStatus(resolvedStatus);
+    const orderStatusMeta = ORDER_STATUS_META[resolvedStatus];
+
     return (
       <div className="space-y-6">
         <div className="flex flex-wrap items-center justify-between gap-3">
@@ -155,12 +259,8 @@ export const OrderView: React.FC<OrderViewProps> = ({
             <ArrowLeft className="h-4 w-4" aria-hidden="true" />
             Kembali ke Daftar Order
           </button>
-          <span
-            className={`text-xs font-semibold ${
-              selectedOrder.status === 'BERJALAN' ? 'text-[#005EA8]' : 'text-emerald-700'
-            }`}
-          >
-            Status Order: {selectedOrder.status}
+          <span className={`text-xs font-semibold ${orderStatusMeta.textClass}`}>
+            Status Order: {orderStatusMeta.label}
           </span>
         </div>
 
@@ -181,7 +281,23 @@ export const OrderView: React.FC<OrderViewProps> = ({
               {selectedOrder.catatan && (
                 <p className="text-sm text-slate-600 mt-3">{selectedOrder.catatan}</p>
               )}
+              {selectedOrder.status === 'DIBATALKAN' && (
+                <p className="mt-3 rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-800">
+                  Order ini telah dibatalkan. Kuota Renop dan slot media eksklusif sudah dibebaskan, serta riwayat tetap disimpan untuk audit.
+                </p>
+              )}
             </div>
+
+            {isOrderActive && (
+              <button
+                type="button"
+                onClick={openCancelModal}
+                className="inline-flex items-center gap-1.5 rounded-lg border border-red-300 bg-white px-3.5 py-2 text-xs font-semibold text-red-700 hover:bg-red-50 min-h-[38px] whitespace-nowrap self-start shrink-0"
+              >
+                <Ban className="h-3.5 w-3.5" aria-hidden="true" />
+                Batalkan Order
+              </button>
+            )}
           </div>
         </section>
 
@@ -192,7 +308,10 @@ export const OrderView: React.FC<OrderViewProps> = ({
             const units = unitMedia.filter((u) => u.aktif && u.baris_order_id === ln.id);
             // Kelompokkan unit per bus (armada_id)
             const busIds = Array.from(new Set(units.map((u) => u.armada_id)));
-            const isOverdue = ln.tanggal_akhir < today && units.some((u) => !['DILEPAS', 'DIGANTI'].includes(u.status));
+            const isOverdue =
+              isOrderActive &&
+              ln.tanggal_akhir < today &&
+              units.some((u) => !['DILEPAS', 'DIGANTI', 'DIBATALKAN'].includes(u.status));
             const overdueDays = isOverdue ? diffDaysISO(today, ln.tanggal_akhir) : 0;
 
             return (
@@ -221,17 +340,19 @@ export const OrderView: React.FC<OrderViewProps> = ({
                     </p>
                   </div>
 
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setAssigningBaris(ln);
-                      setPickedArmadaIds([]);
-                    }}
-                    className="inline-flex items-center gap-1.5 rounded-lg border border-[#005EA8]/40 bg-white px-3.5 py-2 text-xs font-semibold text-[#0B3A6E] hover:bg-[#005EA8]/5 min-h-[38px] whitespace-nowrap self-start"
-                  >
-                    <Bus className="h-3.5 w-3.5" aria-hidden="true" />
-                    Pilih Nomor Body
-                  </button>
+                  {isOrderActive && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setAssigningBaris(ln);
+                        setPickedArmadaIds([]);
+                      }}
+                      className="inline-flex items-center gap-1.5 rounded-lg border border-[#005EA8]/40 bg-white px-3.5 py-2 text-xs font-semibold text-[#0B3A6E] hover:bg-[#005EA8]/5 min-h-[38px] whitespace-nowrap self-start"
+                    >
+                      <Bus className="h-3.5 w-3.5" aria-hidden="true" />
+                      Pilih Nomor Body
+                    </button>
+                  )}
                 </div>
 
                 <div className="divide-y divide-slate-100">
@@ -282,12 +403,27 @@ export const OrderView: React.FC<OrderViewProps> = ({
                                         ? 'bg-emerald-600'
                                         : um.status === 'DIJADWALKAN_PASANG'
                                           ? 'bg-[#005EA8]'
-                                          : 'bg-slate-400'
+                                          : um.status === 'DIBATALKAN'
+                                            ? 'bg-red-300'
+                                            : 'bg-slate-400'
                                     }`}
-                                    style={{ width: um.status === 'AKTIF' ? '15%' : um.status === 'DILEPAS' ? '100%' : '5%' }}
+                                    style={{
+                                      width:
+                                        um.status === 'AKTIF'
+                                          ? '15%'
+                                          : um.status === 'DILEPAS'
+                                            ? '100%'
+                                            : um.status === 'DIBATALKAN'
+                                              ? '0%'
+                                              : '5%',
+                                    }}
                                   />
                                 </div>
-                                <span className="text-slate-500 whitespace-nowrap">
+                                <span
+                                  className={`whitespace-nowrap ${
+                                    um.status === 'DIBATALKAN' ? 'text-red-700 font-medium' : 'text-slate-500'
+                                  }`}
+                                >
                                   {UNIT_STATUS_LABEL[um.status]}
                                 </span>
                               </div>
@@ -296,7 +432,7 @@ export const OrderView: React.FC<OrderViewProps> = ({
                         </div>
 
                         <div className="flex items-center gap-2 shrink-0">
-                          {!activeTask && (needsPasang || needsLepas) && (
+                          {isOrderActive && !activeTask && (needsPasang || needsLepas) && (
                             <button
                               type="button"
                               onClick={() => {
@@ -324,7 +460,9 @@ export const OrderView: React.FC<OrderViewProps> = ({
 
                   {busIds.length === 0 && (
                     <div className="p-6 text-center text-xs text-slate-500">
-                      Belum ada nomor body yang diusulkan untuk baris ini. Klik &ldquo;Pilih Nomor Body&rdquo; di atas.
+                      {isOrderActive
+                        ? 'Belum ada nomor body yang diusulkan untuk baris ini. Klik "Pilih Nomor Body" di atas.'
+                        : 'Tidak ada nomor body yang diusulkan untuk baris ini.'}
                     </div>
                   )}
                 </div>
@@ -473,6 +611,130 @@ export const OrderView: React.FC<OrderViewProps> = ({
             </div>
           </div>
         )}
+
+        {/* Modal Batalkan Order */}
+        {showCancelModal && (
+          <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/55 modal-safe-pad backdrop-blur-xs">
+            <div className="w-full max-w-lg rounded-2xl border border-slate-200 bg-white shadow-xl overflow-hidden">
+              <div className="px-6 py-4 border-b border-slate-200 flex items-center justify-between">
+                <div className="flex items-center gap-2">
+                  <AlertTriangle className="h-5 w-5 text-red-600 shrink-0" aria-hidden="true" />
+                  <h3 className="text-base font-bold text-slate-900">
+                    Batalkan Order {selectedOrder.no_order}
+                  </h3>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setShowCancelModal(false)}
+                  className="rounded-lg p-1.5 text-slate-500 hover:bg-slate-100"
+                  aria-label="Tutup"
+                >
+                  <X className="h-4 w-4" />
+                </button>
+              </div>
+
+              {hasInstalledUnits ? (
+                <div className="p-6 space-y-4">
+                  <div className="rounded-lg border border-red-200 bg-red-50 p-4 text-sm text-red-900 space-y-2">
+                    <p className="font-semibold">
+                      Order ini tidak dapat dibatalkan secara langsung.
+                    </p>
+                    <p className="text-xs leading-relaxed text-red-800">
+                      Ditemukan {installedUnitsCount > 0 ? `${installedUnitsCount} unit media sudah terpasang/aktif/selesai` : ''}{installedUnitsCount > 0 && approvedPasangCount > 0 ? ' dan ' : ''}{approvedPasangCount > 0 ? `${approvedPasangCount} BA pemasangan sudah disetujui` : ''} pada order ini.
+                    </p>
+                    <p className="text-xs leading-relaxed text-red-800">
+                      Untuk menghentikan branding yang sudah terpasang, silakan gunakan alur resmi:{' '}
+                      <strong>Monitoring Tayang → Stop → Jadwalkan Pelepasan → BA Pelepasan</strong>.
+                    </p>
+                  </div>
+                  <div className="flex justify-end pt-2 border-t border-slate-100">
+                    <button
+                      type="button"
+                      onClick={() => setShowCancelModal(false)}
+                      className="rounded-lg border border-slate-300 bg-white px-4 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50 min-h-[40px]"
+                    >
+                      Mengerti, Tutup
+                    </button>
+                  </div>
+                </div>
+              ) : (
+                <form onSubmit={handleConfirmCancelOrder} className="p-6 space-y-4">
+                  <div className="rounded-lg border border-slate-200 bg-slate-50 p-3.5 text-xs text-slate-700 space-y-1">
+                    <p className="font-semibold text-slate-900">
+                      Dampak pembatalan order ini:
+                    </p>
+                    <p>
+                      · Status order berubah menjadi <strong className="text-red-700">DIBATALKAN</strong> (riwayat tetap tersimpan di Audit Log).
+                    </p>
+                    <p>
+                      · <strong>{cancelableTugasCount}</strong> tugas aktif akan dibatalkan.
+                    </p>
+                    <p>
+                      · <strong>{cancelableUnitsCount}</strong> unit media akan dilepas dari kuota Renop dan slot eksklusif bus.
+                    </p>
+                  </div>
+
+                  {pendingBaUnitsCount > 0 && (
+                    <div className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-xs text-amber-900">
+                      Terdapat <strong>{pendingBaUnitsCount}</strong> unit media berstatus{' '}
+                      <strong>Menunggu Persetujuan BA</strong>. Pastikan stiker belum terpasang secara fisik di bus sebelum membatalkan order ini.
+                    </div>
+                  )}
+
+                  <div>
+                    <label className="block text-sm font-medium text-slate-800 mb-1">
+                      Alasan Pembatalan <span className="text-red-600">*</span>
+                    </label>
+                    <SearchableSelect
+                      required
+                      value={cancelAlasanId}
+                      onChange={(e) => setCancelAlasanId(e.target.value)}
+                      className="w-full rounded-lg border border-slate-300 px-3.5 py-2 text-sm min-h-[42px]"
+                    >
+                      <option value="">Pilih Alasan Pembatalan...</option>
+                      {alasanOptions.map((a) => (
+                        <option key={a.id} value={a.id}>
+                          {a.nama}
+                        </option>
+                      ))}
+                    </SearchableSelect>
+                  </div>
+
+                  <div>
+                    <label className="block text-sm font-medium text-slate-800 mb-1">
+                      Catatan Tambahan (Opsional)
+                    </label>
+                    <textarea
+                      rows={3}
+                      value={cancelCatatan}
+                      onChange={(e) => setCancelCatatan(e.target.value)}
+                      placeholder="Tuliskan keterangan tambahan atau nomor surat pembatalan dari agency..."
+                      className="w-full rounded-lg border border-slate-300 px-3.5 py-2 text-sm"
+                    />
+                  </div>
+
+                  <div className="flex justify-end gap-2 pt-2 border-t border-slate-100">
+                    <button
+                      type="button"
+                      onClick={() => setShowCancelModal(false)}
+                      disabled={savingCancel}
+                      className="rounded-lg border border-slate-300 bg-white px-4 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50 min-h-[40px]"
+                    >
+                      Kembali
+                    </button>
+                    <button
+                      type="submit"
+                      disabled={savingCancel || !cancelAlasanId}
+                      className="rounded-lg bg-red-600 px-5 py-2 text-sm font-semibold text-white hover:bg-red-700 disabled:opacity-50 min-h-[40px]"
+                    >
+                      {savingCancel ? 'Membatalkan...' : 'Ya, Batalkan Order'}
+                    </button>
+                  </div>
+                </form>
+              )}
+            </div>
+          </div>
+        )}
       </div>
     );
   }
@@ -492,19 +754,19 @@ export const OrderView: React.FC<OrderViewProps> = ({
               className="w-full rounded-lg border border-slate-300 bg-white pl-9 pr-3 py-2 text-sm min-h-[42px]"
             />
           </div>
-          <div className="inline-flex rounded-lg bg-slate-100 p-1">
-            {(['SEMUA', 'BERJALAN', 'SELESAI'] as const).map((st) => (
+          <div className="inline-flex flex-wrap rounded-lg bg-slate-100 p-1 gap-0.5">
+            {ORDER_FILTER_OPTIONS.map((st) => (
               <button
                 key={st}
                 type="button"
                 onClick={() => setStatusFilter(st)}
-                className={`rounded-md px-3 py-1.5 text-xs font-medium min-h-[34px] ${
+                className={`rounded-md px-2.5 py-1.5 text-xs font-medium min-h-[34px] whitespace-nowrap ${
                   statusFilter === st
                     ? 'bg-white text-[#0B3A6E] shadow-xs font-semibold'
                     : 'text-slate-600 hover:text-slate-900'
                 }`}
               >
-                {st === 'SEMUA' ? 'Semua' : st === 'BERJALAN' ? 'Berjalan' : 'Selesai'}
+                {st === 'SEMUA' ? 'Semua' : ORDER_STATUS_LABEL[st]}
               </button>
             ))}
           </div>
@@ -572,9 +834,15 @@ export const OrderView: React.FC<OrderViewProps> = ({
                       {lines.length} baris · {totalUnits} unit
                     </td>
                     <td className="py-3.5 px-4 text-xs whitespace-nowrap">
-                      <span className={ord.status === 'BERJALAN' ? 'text-[#005EA8] font-semibold' : 'text-emerald-700 font-semibold'}>
-                        {ord.status === 'BERJALAN' ? 'Berjalan' : 'Selesai'}
-                      </span>
+                      {(() => {
+                        const eff = resolveOrderStatus(ord, barisOrders, unitMedia);
+                        const meta = ORDER_STATUS_META[eff];
+                        return (
+                          <span className={`${meta.textClass} font-semibold`}>
+                            {meta.label}
+                          </span>
+                        );
+                      })()}
                     </td>
                     <td className="py-3.5 px-4 text-right whitespace-nowrap">
                       <button

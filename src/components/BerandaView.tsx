@@ -24,7 +24,7 @@ import {
 } from 'lucide-react';
 import { IS_DEMO_MODE } from '../config';
 import type { BootstrapData, NavSection } from '../types';
-import { diffDaysISO, todayWIB, TUGAS_STATUS_LABEL } from '../lib/availability';
+import { diffDaysISO, isOrderOpenStatus, todayWIB, TUGAS_STATUS_LABEL } from '../lib/availability';
 import { formatTanggalID, PERAN_LABEL } from '../lib/utils';
 import {
   CircularProgressRing,
@@ -76,7 +76,7 @@ export const BerandaView: React.FC<BerandaViewProps> = ({
 
   // Metrik operasional nyata
   const activeOrders = orders.filter((o) => o.aktif);
-  const runningOrders = activeOrders.filter((o) => o.status === 'BERJALAN').length;
+  const runningOrders = activeOrders.filter((o) => isOrderOpenStatus(o.status)).length;
   const completedOrders = activeOrders.filter((o) => o.status === 'SELESAI').length;
   const totalOrdersCount = activeOrders.length;
   const totalOrdersDenom = Math.max(totalOrdersCount, 1);
@@ -114,7 +114,7 @@ export const BerandaView: React.FC<BerandaViewProps> = ({
   const overdueLines = barisOrders.filter((b) => {
     if (!b.aktif || b.tanggal_akhir >= today) return false;
     return activeUnits.some(
-      (u) => u.baris_order_id === b.id && !['DILEPAS', 'DIGANTI'].includes(u.status)
+      (u) => u.baris_order_id === b.id && !['DILEPAS', 'DIGANTI', 'DIBATALKAN'].includes(u.status)
     );
   });
 

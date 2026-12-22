@@ -3,6 +3,7 @@ import type {
   BarisOrder,
   MasterDataMap,
   OrderRecord,
+  OrderStatus,
   Tugas,
   UnitMedia,
   UnitMediaStatus,
@@ -215,7 +216,7 @@ export function getArmadaCandidates(
       const xScore = (x.supported ? 0 : 2) + (x.conflictExclusive.length > 0 ? 1 : 0);
       const yScore = (y.supported ? 0 : 2) + (y.conflictExclusive.length > 0 ? 1 : 0);
       if (xScore !== yScore) return xScore - yScore;
-      return x.armada.nomor_body.localeCompare(y.armada.nomor_body);
+      return String(x.armada.nomor_body ?? '').localeCompare(String(y.armada.nomor_body ?? ''));
     });
 }
 
@@ -238,6 +239,7 @@ export const UNIT_STATUS_LABEL: Record<UnitMediaStatus, string> = {
   DIJADWALKAN_LEPAS: 'Dijadwalkan Lepas',
   DILEPAS: 'Dilepas',
   DIGANTI: 'Diganti',
+  DIBATALKAN: 'Dibatalkan',
 };
 
 export const TUGAS_STATUS_LABEL: Record<Tugas['status'], string> = {
@@ -249,3 +251,56 @@ export const TUGAS_STATUS_LABEL: Record<Tugas['status'], string> = {
   PERLU_REVISI: 'Perlu Revisi',
   DIBATALKAN: 'Dibatalkan',
 };
+
+export const ORDER_STATUS_LABEL: Record<OrderStatus, string> = {
+  PERSIAPAN: 'Persiapan',
+  PROSES_PASANG: 'Proses Pemasangan',
+  SIAP_TAYANG: 'Siap Tayang',
+  AKTIF_TAYANG: 'Aktif Tayang',
+  SELESAI: 'Selesai',
+  DIBATALKAN: 'Dibatalkan',
+};
+
+export function isOrderOpenStatus(status: string): boolean {
+  const s = String(status || '').trim();
+  return s !== 'SELESAI' && s !== 'DIBATALKAN';
+}
+
+const ACTIVE_OR_POST_INSTALL_STATUSES = new Set<UnitMediaStatus>([
+  'AKTIF',
+  'MENUNGGU_KEPUTUSAN',
+  'MENUNGGU_PELEPASAN',
+  'DIJADWALKAN_LEPAS',
+]);
+
+/**
+ * Menghitung tahapan resmi status Order dari daftar UnitMedia aktif di dalamnya.
+ * Status terminal (DIBATALKAN / SELESAI) tidak ditimpa.
+ */
+export function computeOrderStatus(currentStatus: string, orderUnits: UnitMedia[]): OrderStatus {
+  const curr = String(currentStatus || '').trim();
+  if (curr === 'DIBATALKAN') return 'DIBATALKAN';
+  if (curr === 'SELESAI') return 'SELESAI';
+
+  const units = orderUnits.filter((u) => u.aktif && u.status !== 'DIBATALKAN');
+  if (units.length === 0) return 'PERSIAPAN';
+  if (units.some((u) => ACTIVE_OR_POST_INSTALL_STATUSES.has(u.status))) return 'AKTIF_TAYANG';
+  if (units.every((u) => u.status === 'DILEPAS' || u.status === 'DIGANTI')) return 'SELESAI';
+  if (units.some((u) => u.status === 'MENUNGGU_PERSETUJUAN')) return 'SIAP_TAYANG';
+  if (units.some((u) => u.status === 'DIJADWALKAN_PASANG')) return 'PROSES_PASANG';
+  return 'PERSIAPAN';
+}
+
+export function resolveOrderStatus(
+  order: OrderRecord,
+  barisOrders: BarisOrder[],
+  unitMedia: UnitMedia[]
+): OrderStatus {
+  if (order.status === 'DIBATALKAN') return 'DIBATALKAN';
+  if (order.status === 'SELESAI') return 'SELESAI';
+  const boIds = new Set(
+    barisOrders.filter((b) => b.aktif && b.order_id === order.id).map((b) => b.id)
+  );
+  const units = unitMedia.filter((u) => u.aktif && boIds.has(u.baris_order_id));
+  return computeOrderStatus(order.status, units);
+}

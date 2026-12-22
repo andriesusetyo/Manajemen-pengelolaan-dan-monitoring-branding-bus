@@ -114,7 +114,7 @@ export const UnitStatusDonut: React.FC<ChartSectionProps> = ({ data, onNavigate 
   const [hoveredKey, setHoveredKey] = useState<string | null>(null);
 
   const { segments, total } = useMemo(() => {
-    const activeUnits = data.unitMedia.filter((u) => u.aktif);
+    const activeUnits = data.unitMedia.filter((u) => u.aktif && u.status !== 'DIBATALKAN');
     const totalCount = activeUnits.length;
     const radius = 56;
     const circumference = 2 * Math.PI * radius;

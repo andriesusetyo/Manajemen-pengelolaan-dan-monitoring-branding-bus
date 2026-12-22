@@ -591,7 +591,7 @@ export function buildUnitProgressList(data: BootstrapData): UnitProgressSummary[
       const isOverdue = Boolean(
         bo?.tanggal_akhir &&
           today > bo.tanggal_akhir &&
-          !['DILEPAS', 'DIGANTI'].includes(u.status)
+          !['DILEPAS', 'DIGANTI', 'DIBATALKAN'].includes(u.status)
       );
 
       return {

@@ -19,7 +19,8 @@ export type UnitMediaStatus =
   | 'MENUNGGU_PELEPASAN'
   | 'DIJADWALKAN_LEPAS'
   | 'DILEPAS'
-  | 'DIGANTI';
+  | 'DIGANTI'
+  | 'DIBATALKAN';
 
 export interface BaseEntity {
   id: string;
@@ -126,6 +127,14 @@ export interface SetelanItem extends BaseEntity {
   nilai: string;
 }
 
+export type OrderStatus =
+  | 'PERSIAPAN'
+  | 'PROSES_PASANG'
+  | 'SIAP_TAYANG'
+  | 'AKTIF_TAYANG'
+  | 'SELESAI'
+  | 'DIBATALKAN';
+
 export interface OrderRecord extends BaseEntity {
   no_order: string;
   tanggal_order: string;
@@ -133,7 +142,7 @@ export interface OrderRecord extends BaseEntity {
   sales_id?: string;
   pic_mitra: string;
   catatan: string;
-  status: 'BERJALAN' | 'SELESAI';
+  status: OrderStatus | 'BERJALAN';
 }
 
 export interface BarisOrder extends BaseEntity {

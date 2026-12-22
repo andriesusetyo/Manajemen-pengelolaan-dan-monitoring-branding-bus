@@ -267,6 +267,10 @@ function doPost(e) {
         requireRoles(user, ['ADMIN', 'KOORDINATOR']);
         result = handleCancelTugas(user, payload);
         break;
+      case 'cancelOrder':
+        requireRoles(user, ['ADMIN', 'KOORDINATOR']);
+        result = handleCancelOrder(user, payload);
+        break;
       case 'startTugas':
         requireRoles(user, ['ADMIN', 'KOORDINATOR', 'PETUGAS']);
         result = handleStartTugas(user, payload);
@@ -763,6 +767,11 @@ function handleBootstrap(user) {
     ? allUnitMedia.filter(function (u) { return !!visibleBarisIdSet[u.baris_order_id] && !!visibleArmadaIdSet[u.armada_id]; })
     : allUnitMedia;
 
+  if (!isFieldOnly && backfillOrderStatusesIfNeeded(allOrders, allBarisOrders, allUnitMedia, user.username)) {
+    allOrders = readSheet('Order');
+    orders = allOrders;
+  }
+
   if (isFieldOnly) {
     var visibleAgencyIdSet = {};
     for (var vo = 0; vo < orders.length; vo++) {
@@ -864,6 +873,9 @@ function handleCreateOrder(user, payload) {
     var orders = readSheetRaw('Order');
     var noOrder = nextOrderNumber(orders, prefix, year);
 
+    var hasInitialUnits = lines.some(function (ln) {
+      return Array.isArray(ln.armada_ids) && ln.armada_ids.length > 0 && Array.isArray(ln.media_ids) && ln.media_ids.length > 0;
+    });
     var orderRec = buildBaseRecord(user.username, now, {
       no_order: noOrder,
       tanggal_order: tanggalOrder,
@@ -871,7 +883,7 @@ function handleCreateOrder(user, payload) {
       sales_id: salesId,
       pic_mitra: picMitra,
       catatan: catatan,
-      status: 'BERJALAN'
+      status: hasInitialUnits ? 'PROSES_PASANG' : 'PERSIAPAN'
     });
     appendRows('Order', [orderRec]);
 
@@ -943,6 +955,10 @@ function handleAssignUnitMedia(user, payload) {
   return withScriptLock(function () {
     var bo = getRowById('BarisOrder', barisOrderId);
     if (!bo) return { ok: false, data: null, error: 'Baris order tidak ditemukan.' };
+    var parentOrd = bo.order_id ? getRowById('Order', bo.order_id) : null;
+    if (parentOrd && !isOrderOpenStatus(parentOrd.status)) {
+      return { ok: false, data: null, error: 'Tidak dapat menambah nomor body karena order sudah berstatus ' + parentOrd.status + '.' };
+    }
     var mediaIds = [];
     try { mediaIds = JSON.parse(String(bo.media_ids || '[]')); } catch (e) { mediaIds = []; }
     var existing = readSheetRaw('UnitMedia');
@@ -967,7 +983,11 @@ function handleAssignUnitMedia(user, payload) {
         }));
       }
     }
-    if (created.length > 0) appendRows('UnitMedia', created);
+    if (created.length > 0) {
+      appendRows('UnitMedia', created);
+      var mergedUnits = existing.concat(created);
+      syncOrderStatusByBaris(barisOrderId, mergedUnits, now, user.username, 'Otomatis saat nomor body diusulkan');
+    }
     invalidateEntityCache('UnitMedia');
     writeAudit(user.username, 'UnitMedia', barisOrderId, 'ASSIGN_BUS', '', armadaIds.length + ' bus diusulkan', 'Pemilihan nomor body');
     return { ok: true, data: created, error: null };
@@ -985,6 +1005,12 @@ function handleCreateTugas(user, payload) {
     return { ok: false, data: null, error: 'Bus, tanggal jadwal, dan depo/pool wajib diisi.' };
   }
   return withScriptLock(function () {
+    var boTask = getRowById('BarisOrder', barisOrderId);
+    if (!boTask) return { ok: false, data: null, error: 'Baris order tidak ditemukan.' };
+    var ordTask = boTask.order_id ? getRowById('Order', boTask.order_id) : null;
+    if (ordTask && !isOrderOpenStatus(ordTask.status)) {
+      return { ok: false, data: null, error: 'Tidak dapat menjadwalkan tugas karena order sudah berstatus ' + ordTask.status + '.' };
+    }
     if (jenis === 'PELEPASAN') {
       var units = readSheetRaw('UnitMedia');
       var hasLepas = units.some(function (u) {
@@ -1109,6 +1135,127 @@ function handleCancelTugas(user, payload) {
     invalidateEntityCache('Tugas');
     writeAudit(user.username, 'Tugas', tugasId, 'CANCEL', '', 'DIBATALKAN', catatan || alasanId);
     return { ok: true, data: getRowById('Tugas', tugasId), error: null };
+  });
+}
+
+function handleCancelOrder(user, payload) {
+  var orderId = String(payload.order_id || '').trim();
+  var alasanId = String(payload.alasan_id || '').trim();
+  var catatan = String(payload.catatan || '').trim();
+  if (!orderId) return { ok: false, data: null, error: 'Order wajib ditentukan.' };
+  if (!alasanId) return { ok: false, data: null, error: 'Alasan pembatalan wajib dipilih.' };
+
+  return withScriptLock(function () {
+    var order = getRowById('Order', orderId);
+    if (!order || !toBool(order.aktif)) {
+      return { ok: false, data: null, error: 'Order tidak ditemukan.' };
+    }
+    if (!isOrderOpenStatus(order.status)) {
+      return { ok: false, data: null, error: 'Order berstatus ' + order.status + ' tidak dapat dibatalkan.' };
+    }
+
+    var allBos = readSheetRaw('BarisOrder');
+    var boIdSet = {};
+    for (var i = 0; i < allBos.length; i++) {
+      if (toBool(allBos[i].aktif) && allBos[i].order_id === orderId) {
+        boIdSet[allBos[i].id] = true;
+      }
+    }
+
+    var allUnits = readSheetRaw('UnitMedia');
+    var allTugas = readSheetRaw('Tugas');
+    var installedStatuses = [
+      'AKTIF',
+      'MENUNGGU_KEPUTUSAN',
+      'MENUNGGU_PELEPASAN',
+      'DIJADWALKAN_LEPAS',
+      'DILEPAS',
+      'DIGANTI'
+    ];
+
+    var hasInstalledUnit = false;
+    for (var u = 0; u < allUnits.length; u++) {
+      if (!toBool(allUnits[u].aktif) || !boIdSet[allUnits[u].baris_order_id]) continue;
+      if (installedStatuses.indexOf(String(allUnits[u].status || '')) !== -1) {
+        hasInstalledUnit = true;
+        break;
+      }
+    }
+
+    var hasApprovedPasang = false;
+    for (var t = 0; t < allTugas.length; t++) {
+      if (!toBool(allTugas[t].aktif) || !boIdSet[allTugas[t].baris_order_id]) continue;
+      if (String(allTugas[t].jenis || '') === 'PEMASANGAN' && String(allTugas[t].status || '') === 'DISETUJUI') {
+        hasApprovedPasang = true;
+        break;
+      }
+    }
+
+    if (hasInstalledUnit || hasApprovedPasang) {
+      return {
+        ok: false,
+        data: null,
+        error: 'Order tidak dapat dibatalkan karena sudah ada unit terpasang/aktif atau BA pemasangan sudah disetujui. Gunakan menu Tayang → Stop → Pelepasan → BA Pelepasan.'
+      };
+    }
+
+    var now = nowIso();
+    var updatedUnits = [];
+    var unitsChanged = false;
+    for (var u2 = 0; u2 < allUnits.length; u2++) {
+      var unitRow = allUnits[u2];
+      if (!toBool(unitRow.aktif) || !boIdSet[unitRow.baris_order_id]) continue;
+      if (String(unitRow.status || '') !== 'DIBATALKAN') {
+        unitRow.status = 'DIBATALKAN';
+        unitRow.updated_at = now;
+        updatedUnits.push(unitRow);
+        unitsChanged = true;
+      }
+    }
+
+    var updatedTugas = [];
+    var tugasChanged = false;
+    for (var t2 = 0; t2 < allTugas.length; t2++) {
+      var tugasRow = allTugas[t2];
+      if (!toBool(tugasRow.aktif) || !boIdSet[tugasRow.baris_order_id]) continue;
+      var tStatus = String(tugasRow.status || '');
+      if (tStatus !== 'DISETUJUI' && tStatus !== 'DIBATALKAN') {
+        tugasRow.status = 'DIBATALKAN';
+        tugasRow.updated_at = now;
+        updatedTugas.push(tugasRow);
+        tugasChanged = true;
+      }
+    }
+
+    updateRowById('Order', orderId, { status: 'DIBATALKAN', updated_at: now });
+    if (unitsChanged) writeAllRows('UnitMedia', allUnits);
+    if (tugasChanged) writeAllRows('Tugas', allTugas);
+
+    invalidateEntityCache('Order');
+    invalidateEntityCache('UnitMedia');
+    invalidateEntityCache('Tugas');
+
+    var alasanList = readSheetRaw('AlasanPerubahan');
+    var alasanNama = alasanId;
+    for (var a = 0; a < alasanList.length; a++) {
+      if (alasanList[a].id === alasanId) {
+        alasanNama = alasanList[a].nama || alasanId;
+        break;
+      }
+    }
+    var detailAlasan = alasanNama + (catatan ? ' · ' + catatan : '');
+    writeAudit(user.username, 'Order', orderId, 'CANCEL', String(order.status || ''), 'DIBATALKAN', detailAlasan);
+    SpreadsheetApp.flush();
+
+    return {
+      ok: true,
+      data: {
+        order: getRowById('Order', orderId),
+        unitMedia: updatedUnits,
+        tugas: updatedTugas
+      },
+      error: null
+    };
   });
 }
 
@@ -1355,6 +1502,12 @@ function handleSubmitBeritaAcara(user, payload) {
       }
     }
 
+    var updatedOrder = null;
+    if (target.jenis === 'PEMASANGAN' && updatedUnits.length > 0) {
+      var refreshedAllUnits = readSheetRaw('UnitMedia');
+      updatedOrder = syncOrderStatusByBaris(target.baris_order_id, refreshedAllUnits, now, user.username, 'BA pemasangan dikirim (menunggu persetujuan)');
+    }
+
     invalidateEntityCache('BeritaAcara');
     invalidateEntityCache('Tugas');
     invalidateEntityCache('UnitMedia');
@@ -1364,7 +1517,7 @@ function handleSubmitBeritaAcara(user, payload) {
     savedBa.checklist_note = checklistNote;
     return {
       ok: true,
-      data: { beritaAcara: savedBa, tugas: getRowById('Tugas', tugasId), unitMedia: updatedUnits },
+      data: { beritaAcara: savedBa, tugas: getRowById('Tugas', tugasId), unitMedia: updatedUnits, order: updatedOrder },
       error: null
     };
   });
@@ -1394,6 +1547,9 @@ function handleApproveBeritaAcara(user, payload) {
     }
     var target = getRowById('Tugas', ba.tugas_id);
     if (!target) return { ok: false, data: null, error: 'Tugas terkait tidak ditemukan.' };
+    if (String(target.status || '') === 'DIBATALKAN') {
+      return { ok: false, data: null, error: 'Tugas terkait telah dibatalkan sehingga Berita Acara tidak dapat disetujui.' };
+    }
 
     var now = nowIso();
     var mulaiTayang = tglMulaiOverride || String(ba.tanggal || todayWIB());
@@ -1430,10 +1586,13 @@ function handleApproveBeritaAcara(user, payload) {
       writeAllRows('UnitMedia', allUnits);
     }
 
-    // Jika seluruh unit aktif pada Order ini sudah DILEPAS/DIGANTI, tutup status Order ke SELESAI
+    // Sinkronkan status Order secara otomatis (PROSES_PASANG/SIAP_TAYANG -> AKTIF_TAYANG, atau -> SELESAI saat seluruh unit selesai)
     var updatedOrder = null;
-    if (target.jenis === 'PELEPASAN' && unitsChanged) {
-      updatedOrder = syncOrderCompletionIfDone(target.baris_order_id, allUnits, now, user.username);
+    if (unitsChanged) {
+      var reasonText = target.jenis === 'PEMASANGAN'
+        ? 'BA pemasangan disetujui'
+        : 'BA pelepasan disetujui';
+      updatedOrder = syncOrderStatusByBaris(target.baris_order_id, allUnits, now, user.username, reasonText);
     }
 
     invalidateEntityCache('BeritaAcara');
@@ -2160,7 +2319,7 @@ function handleImportOrdersBatch(user, payload) {
           sales_id: sl ? sl.id : '',
           pic_mitra: sl ? sl.nama : salesNama,
           catatan: catatan || 'Impor data order aktif',
-          status: 'BERJALAN'
+          status: 'PERSIAPAN'
         });
         orders.push(orderRec);
         newOrders.push(orderRec);
@@ -2254,7 +2413,34 @@ function handleImportOrdersBatch(user, payload) {
     if (changed.Armada) { writeAllRows('Armada', armadaList); invalidateEntityCache('Armada'); }
     if (changed.Media) { writeAllRows('Media', mediaList); invalidateEntityCache('Media'); }
 
-    if (newOrders.length > 0) { writeAllRows('Order', orders); invalidateEntityCache('Order'); }
+    // Sinkronkan status resmi untuk semua order yang terdampak impor
+    var ordersStatusChanged = false;
+    var unitsByBarisImport = {};
+    for (var ui2 = 0; ui2 < unitMedia.length; ui2++) {
+      var um2 = unitMedia[ui2];
+      if (!toBool(um2.aktif)) continue;
+      if (!unitsByBarisImport[um2.baris_order_id]) unitsByBarisImport[um2.baris_order_id] = [];
+      unitsByBarisImport[um2.baris_order_id].push(um2);
+    }
+    for (var oi2 = 0; oi2 < orders.length; oi2++) {
+      var o2 = orders[oi2];
+      if (!toBool(o2.aktif) || !isOrderOpenStatus(o2.status)) continue;
+      var oUnits = [];
+      for (var bi2 = 0; bi2 < barisOrders.length; bi2++) {
+        if (toBool(barisOrders[bi2].aktif) && barisOrders[bi2].order_id === o2.id) {
+          var arr = unitsByBarisImport[barisOrders[bi2].id];
+          if (arr && arr.length > 0) oUnits = oUnits.concat(arr);
+        }
+      }
+      var nextSt = computeOrderStatusFromUnits(o2.status, oUnits);
+      if (nextSt !== o2.status) {
+        o2.status = nextSt;
+        o2.updated_at = now;
+        ordersStatusChanged = true;
+      }
+    }
+
+    if (newOrders.length > 0 || ordersStatusChanged) { writeAllRows('Order', orders); invalidateEntityCache('Order'); }
     if (newBaris.length > 0 || touchedBarisIds.length > 0) { writeAllRows('BarisOrder', barisOrders); invalidateEntityCache('BarisOrder'); }
     if (newUnits.length > 0) { writeAllRows('UnitMedia', unitMedia); invalidateEntityCache('UnitMedia'); }
 
@@ -2833,11 +3019,55 @@ function nextOrderNumber(orders, prefix, year) {
   return tag + ('0000' + (maxSeq + 1)).slice(-4);
 }
 
-function syncOrderCompletionIfDone(barisOrderId, allUnits, now, username) {
+function isOrderOpenStatus(status) {
+  var s = String(status || '').trim();
+  return s !== 'SELESAI' && s !== 'DIBATALKAN';
+}
+
+function computeOrderStatusFromUnits(currentStatus, orderUnits) {
+  var curr = String(currentStatus || '').trim();
+  if (curr === 'DIBATALKAN') return 'DIBATALKAN';
+  if (curr === 'SELESAI') return 'SELESAI';
+
+  var activePostInstall = [
+    'AKTIF',
+    'MENUNGGU_KEPUTUSAN',
+    'MENUNGGU_PELEPASAN',
+    'DIJADWALKAN_LEPAS'
+  ];
+  var units = [];
+  for (var i = 0; i < (orderUnits || []).length; i++) {
+    var u = orderUnits[i];
+    if (toBool(u.aktif) && String(u.status || '') !== 'DIBATALKAN') {
+      units.push(u);
+    }
+  }
+  if (units.length === 0) return 'PERSIAPAN';
+
+  var hasActive = false;
+  var allClosed = true;
+  var hasWaitingBa = false;
+  var hasScheduled = false;
+  for (var j = 0; j < units.length; j++) {
+    var st = String(units[j].status || '');
+    if (activePostInstall.indexOf(st) !== -1) hasActive = true;
+    if (st !== 'DILEPAS' && st !== 'DIGANTI') allClosed = false;
+    if (st === 'MENUNGGU_PERSETUJUAN') hasWaitingBa = true;
+    if (st === 'DIJADWALKAN_PASANG') hasScheduled = true;
+  }
+
+  if (hasActive) return 'AKTIF_TAYANG';
+  if (allClosed) return 'SELESAI';
+  if (hasWaitingBa) return 'SIAP_TAYANG';
+  if (hasScheduled) return 'PROSES_PASANG';
+  return 'PERSIAPAN';
+}
+
+function syncOrderStatusByBaris(barisOrderId, allUnits, now, username, reason) {
   var bo = getRowById('BarisOrder', barisOrderId);
   if (!bo || !bo.order_id) return null;
   var ord = getRowById('Order', bo.order_id);
-  if (!ord || ord.status === 'SELESAI') return null;
+  if (!ord || !isOrderOpenStatus(ord.status)) return null;
 
   var allBos = readSheetRaw('BarisOrder');
   var orderBarisIds = {};
@@ -2847,21 +3077,117 @@ function syncOrderCompletionIfDone(barisOrderId, allUnits, now, username) {
     }
   }
 
-  var orderUnits = allUnits.filter(function (u) {
+  var orderUnits = (allUnits || []).filter(function (u) {
     return toBool(u.aktif) && !!orderBarisIds[u.baris_order_id];
   });
-  if (orderUnits.length === 0) return null;
 
-  var hasRemaining = orderUnits.some(function (u) {
-    return u.status !== 'DILEPAS' && u.status !== 'DIGANTI';
-  });
-  if (!hasRemaining) {
-    updateRowById('Order', ord.id, { status: 'SELESAI', updated_at: now });
-    invalidateEntityCache('Order');
-    writeAudit(username, 'Order', ord.id, 'AUTO_SELESAI', 'BERJALAN', 'SELESAI', 'Seluruh unit media pada order telah dilepas/diganti');
-    return getRowById('Order', ord.id);
+  var oldStatus = String(ord.status || '');
+  var nextStatus = computeOrderStatusFromUnits(oldStatus, orderUnits);
+  if (nextStatus === oldStatus) return null;
+
+  updateRowById('Order', ord.id, { status: nextStatus, updated_at: now });
+  invalidateEntityCache('Order');
+  writeAudit(
+    username,
+    'Order',
+    ord.id,
+    nextStatus === 'SELESAI' ? 'AUTO_SELESAI' : 'STATUS_SYNC',
+    oldStatus,
+    nextStatus,
+    reason || 'Sinkronisasi status otomatis dari unit media'
+  );
+  return getRowById('Order', ord.id);
+}
+
+function syncOrderCompletionIfDone(barisOrderId, allUnits, now, username) {
+  return syncOrderStatusByBaris(
+    barisOrderId,
+    allUnits,
+    now,
+    username,
+    'Seluruh unit media pada order telah dilepas/diganti'
+  );
+}
+
+function backfillOrderStatusesIfNeeded(cachedOrders, cachedBos, cachedUnits, username) {
+  var ordersList = cachedOrders || [];
+  var bosList = cachedBos || [];
+  var unitsList = cachedUnits || [];
+  if (ordersList.length === 0) return false;
+
+  var boByOrder = {};
+  for (var i = 0; i < bosList.length; i++) {
+    if (!toBool(bosList[i].aktif)) continue;
+    var oid = String(bosList[i].order_id || '');
+    if (!boByOrder[oid]) boByOrder[oid] = {};
+    boByOrder[oid][String(bosList[i].id)] = true;
   }
-  return null;
+
+  var needsBackfill = false;
+  for (var j = 0; j < ordersList.length; j++) {
+    var ord = ordersList[j];
+    if (!toBool(ord.aktif) || !isOrderOpenStatus(ord.status)) continue;
+    var boSet = boByOrder[String(ord.id)] || {};
+    var oUnits = [];
+    for (var u = 0; u < unitsList.length; u++) {
+      if (toBool(unitsList[u].aktif) && boSet[String(unitsList[u].baris_order_id)]) {
+        oUnits.push(unitsList[u]);
+      }
+    }
+    var targetSt = computeOrderStatusFromUnits(ord.status, oUnits);
+    if (String(ord.status || '') !== targetSt) {
+      needsBackfill = true;
+      break;
+    }
+  }
+  if (!needsBackfill) return false;
+
+  return withScriptLock(function () {
+    var rawOrders = readSheetRaw('Order');
+    var rawBos = readSheetRaw('BarisOrder');
+    var rawUnits = readSheetRaw('UnitMedia');
+    var mapBo = {};
+    for (var b = 0; b < rawBos.length; b++) {
+      if (!toBool(rawBos[b].aktif)) continue;
+      var roid = String(rawBos[b].order_id || '');
+      if (!mapBo[roid]) mapBo[roid] = {};
+      mapBo[roid][String(rawBos[b].id)] = true;
+    }
+    var now = nowIso();
+    var changedCount = 0;
+    for (var k = 0; k < rawOrders.length; k++) {
+      var o = rawOrders[k];
+      if (!toBool(o.aktif) || !isOrderOpenStatus(o.status)) continue;
+      var set = mapBo[String(o.id)] || {};
+      var uArr = [];
+      for (var m = 0; m < rawUnits.length; m++) {
+        if (toBool(rawUnits[m].aktif) && set[String(rawUnits[m].baris_order_id)]) {
+          uArr.push(rawUnits[m]);
+        }
+      }
+      var newSt = computeOrderStatusFromUnits(o.status, uArr);
+      if (String(o.status || '') !== newSt) {
+        o.status = newSt;
+        o.updated_at = now;
+        changedCount++;
+      }
+    }
+    if (changedCount > 0) {
+      writeAllRows('Order', rawOrders);
+      invalidateEntityCache('Order');
+      writeAudit(
+        username || 'system',
+        'Order',
+        'MIGRASI_STATUS',
+        'BACKFILL_STATUS',
+        'BERJALAN/LAMA',
+        changedCount + ' order disinkronkan',
+        'Sinkronisasi otomatis 6 tahapan status order'
+      );
+      return true;
+    }
+    return false;
+  });
 }
 
 function setSetelanValue(kunci, nilai) {
