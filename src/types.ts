@@ -57,6 +57,7 @@ export interface Rute extends BaseEntity {
 
 export interface Renop extends BaseEntity {
   rute_id: string;
+  tipe_bus_id?: string;
   jenis_bus_id: string;
   jumlah: number;
 }

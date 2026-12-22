@@ -37,14 +37,16 @@ export function isMediaSupported(
   jenisBusId: string,
   mediaId: string
 ): boolean {
-  const override = master.MatriksMedia.find(
-    (m) =>
-      m.aktif &&
-      m.tipe_bus_id === tipeBusId &&
-      m.jenis_bus_id === jenisBusId &&
-      m.media_id === mediaId
-  );
-  if (override) return Boolean(override.tersedia);
+  if (jenisBusId) {
+    const override = master.MatriksMedia.find(
+      (m) =>
+        m.aktif &&
+        m.tipe_bus_id === tipeBusId &&
+        m.jenis_bus_id === jenisBusId &&
+        m.media_id === mediaId
+    );
+    if (override) return Boolean(override.tersedia);
+  }
 
   const fallback = master.MatriksMedia.find(
     (m) =>
@@ -68,15 +70,14 @@ export function calcAvailability(
   tipeBusId: string,
   mediaId: string
 ): { totalRenop: number; terisi: number; tersedia: number } {
-  const jenisOfTipe = new Set(
-    master.JenisBus.filter((j) => j.aktif && j.tipe_bus_id === tipeBusId).map((j) => j.id)
-  );
+  const jenisToTipe = new Map(master.JenisBus.map((j) => [j.id, j.tipe_bus_id]));
 
   let totalRenop = 0;
   for (const rn of master.Renop) {
     if (!rn.aktif || rn.rute_id !== ruteId) continue;
-    if (!jenisOfTipe.has(rn.jenis_bus_id)) continue;
-    if (!isMediaSupported(master, tipeBusId, rn.jenis_bus_id, mediaId)) continue;
+    const effectiveTipeId = rn.tipe_bus_id || (rn.jenis_bus_id ? jenisToTipe.get(rn.jenis_bus_id) || '' : '');
+    if (effectiveTipeId !== tipeBusId) continue;
+    if (!isMediaSupported(master, tipeBusId, rn.jenis_bus_id || '', mediaId)) continue;
     totalRenop += Number(rn.jumlah || 0);
   }
 

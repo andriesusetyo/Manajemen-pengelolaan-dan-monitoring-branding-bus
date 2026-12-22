@@ -21,7 +21,7 @@ var SCHEMAS = {
   JenisBus: BASE_FIELDS.concat(['label', 'tipe_bus_id', 'operator_id']),
   Armada: BASE_FIELDS.concat(['nomor_body', 'nomor_body_norm', 'jenis_bus_id']),
   Rute: BASE_FIELDS.concat(['kode_rute', 'nama_rute', 'layanan']),
-  Renop: BASE_FIELDS.concat(['rute_id', 'jenis_bus_id', 'jumlah']),
+  Renop: BASE_FIELDS.concat(['rute_id', 'jenis_bus_id', 'jumlah', 'tipe_bus_id']),
   Media: BASE_FIELDS.concat(['kategori', 'nama', 'eksklusif']),
   MatriksMedia: BASE_FIELDS.concat(['tipe_bus_id', 'jenis_bus_id', 'media_id', 'tersedia']),
   Agency: BASE_FIELDS.concat(['nama', 'pic', 'telepon', 'alamat']),
@@ -92,6 +92,7 @@ var REFERENCE_MAP = {
   Operator: [{ sheet: 'JenisBus', field: 'operator_id' }],
   TipeBus: [
     { sheet: 'JenisBus', field: 'tipe_bus_id' },
+    { sheet: 'Renop', field: 'tipe_bus_id' },
     { sheet: 'MatriksMedia', field: 'tipe_bus_id' },
     { sheet: 'BarisOrder', field: 'tipe_bus_id' }
   ],
@@ -452,6 +453,9 @@ function setupSpreadsheet() {
     }));
   }
 
+  // 6b. Backfill aman tipe_bus_id pada baris Renop lama dari relasi JenisBus
+  backfillRenopTipeBus();
+
   // 7. Pastikan root folder Drive /Foto dan /BA ada dan simpan ID-nya di Setelan
   ensureDriveRootFolders();
 
@@ -677,6 +681,9 @@ function handleBootstrap(user) {
   for (var i = 0; i < MASTER_ENTITIES.length; i++) {
     var name = MASTER_ENTITIES[i];
     master[name] = readSheet(name);
+  }
+  if (backfillRenopTipeBusIfNeeded(master.Renop, master.JenisBus)) {
+    master.Renop = readSheet('Renop');
   }
   var allTugas = readSheet('Tugas').filter(function (t) { return toBool(t.aktif); });
   var visibleTugas = user.peran === 'PETUGAS'
@@ -1544,8 +1551,23 @@ function handleSaveMaster(user, payload) {
       }
     } else if (entity === 'Renop') {
       item.jumlah = Number(item.jumlah || 0);
-      if (!item.rute_id || !item.jenis_bus_id || isNaN(item.jumlah) || item.jumlah < 0) {
-        return { ok: false, data: null, error: 'Rute, Jenis Bus, dan jumlah valid wajib diisi.' };
+      item.jenis_bus_id = String(item.jenis_bus_id || '').trim();
+      var rnTipeId = String(item.tipe_bus_id || '').trim();
+      if (item.jenis_bus_id) {
+        var jenisListForRenop = readSheet('JenisBus');
+        var matchedJb = jenisListForRenop.find(function (j) { return String(j.id) === item.jenis_bus_id; });
+        if (!matchedJb) {
+          return { ok: false, data: null, error: 'Jenis Bus tidak ditemukan.' };
+        }
+        if (!rnTipeId) {
+          rnTipeId = String(matchedJb.tipe_bus_id || '');
+        } else if (String(matchedJb.tipe_bus_id || '') !== rnTipeId) {
+          return { ok: false, data: null, error: 'Jenis Bus tidak sesuai dengan Tipe Bus yang dipilih.' };
+        }
+      }
+      item.tipe_bus_id = rnTipeId;
+      if (!item.rute_id || !item.tipe_bus_id || isNaN(item.jumlah) || item.jumlah < 0) {
+        return { ok: false, data: null, error: 'Rute, Tipe Bus, dan jumlah valid wajib diisi.' };
       }
     } else if (entity === 'JenisBus') {
       item.label = String(item.label || '').trim();
@@ -1744,82 +1766,109 @@ function handleImportMaster(user, payload) {
   return withScriptLock(function () {
     var now = nowIso();
     if (entity === 'Renop' && replaceAll) {
-      var newRenop = rows.map(function (r) {
-        return buildBaseRecord(user.username, now, {
-          rute_id: String(r.rute_id || ''),
-          jenis_bus_id: String(r.jenis_bus_id || ''),
-          jumlah: Number(r.jumlah || 0)
-        });
-      });
+      var jenisRowsForImport = readSheetRaw('JenisBus');
+      var jenisToTipeMap = {};
+      for (var ji = 0; ji < jenisRowsForImport.length; ji++) {
+        jenisToTipeMap[String(jenisRowsForImport[ji].id)] = String(jenisRowsForImport[ji].tipe_bus_id || '');
+      }
+      var skippedRenop = 0;
+      var newRenop = [];
+      for (var ri = 0; ri < rows.length; ri++) {
+        var rItem = rows[ri] || {};
+        var rRuteId = String(rItem.rute_id || '').trim();
+        var rJenisId = String(rItem.jenis_bus_id || '').trim();
+        var rTipeId = String(rItem.tipe_bus_id || (rJenisId ? jenisToTipeMap[rJenisId] || '' : '')).trim();
+        if (!rRuteId || !rTipeId) {
+          skippedRenop++;
+          continue;
+        }
+        newRenop.push(buildBaseRecord(user.username, now, {
+          rute_id: rRuteId,
+          tipe_bus_id: rTipeId,
+          jenis_bus_id: rJenisId,
+          jumlah: Number(rItem.jumlah || 0)
+        }));
+      }
       writeAllRows('Renop', newRenop);
       invalidateEntityCache('Renop');
-      writeAudit(user.username, 'Renop', 'IMPORT', 'REPLACE_ALL', '', newRenop.length + ' baris', 'Impor Excel Renop');
-      return { ok: true, data: { saved: newRenop.length, rows: readSheet('Renop') }, error: null };
+      writeAudit(user.username, 'Renop', 'IMPORT', 'REPLACE_ALL', '', newRenop.length + ' baris (lewat: ' + skippedRenop + ')', 'Impor Excel Renop');
+      return { ok: true, data: { saved: newRenop.length, skipped: skippedRenop, rows: readSheet('Renop') }, error: null };
     }
 
     var existing = readSheetRaw(entity);
     var added = 0;
     var updated = 0;
+    var skipped = 0;
     var allowedFields = SCHEMAS[entity].filter(function (f) { return BASE_FIELDS.indexOf(f) === -1; });
+    var normText = function (v) {
+      return String(v === undefined || v === null ? '' : v)
+        .replace(/[\uFEFF\u200B-\u200D\u00A0]/g, ' ')
+        .replace(/\s+/g, ' ')
+        .trim();
+    };
 
     for (var i = 0; i < rows.length; i++) {
       var src = rows[i];
       var match = null;
       if (entity === 'Armada') {
         var norm = normalizeNomorBody(src.nomor_body);
-        if (!norm) continue;
+        if (!norm) { skipped++; continue; }
+        src.nomor_body = normText(src.nomor_body);
         src.nomor_body_norm = norm;
         match = existing.find(function (x) { return x.nomor_body_norm === norm; });
       } else if (entity === 'Rute') {
-        var kode = String(src.kode_rute || '').trim().toUpperCase();
-        if (!kode) continue;
+        var kode = normText(src.kode_rute).toUpperCase();
+        if (!kode) { skipped++; continue; }
         src.kode_rute = kode;
-        match = existing.find(function (x) { return String(x.kode_rute || '').toUpperCase() === kode; });
+        src.nama_rute = normText(src.nama_rute);
+        match = existing.find(function (x) { return normText(x.kode_rute).toUpperCase() === kode; });
       } else if (entity === 'JenisBus') {
-        var lbl = String(src.label || '').trim();
-        if (!lbl) continue;
+        var lbl = normText(src.label);
+        if (!lbl) { skipped++; continue; }
+        src.label = lbl;
         match = existing.find(function (x) {
-          return String(x.label || '').trim().toLowerCase() === lbl.toLowerCase() &&
+          return normText(x.label).toLowerCase() === lbl.toLowerCase() &&
             String(x.tipe_bus_id || '') === String(src.tipe_bus_id || '') &&
             String(x.operator_id || '') === String(src.operator_id || '');
         });
       } else if (entity === 'Sales') {
-        var slName = String(src.nama || '').trim();
-        var slNik = String(src.nik || '').trim().toLowerCase();
-        if (!slName) continue;
+        var slName = normText(src.nama);
+        var slNik = normText(src.nik).toLowerCase();
+        if (!slName) { skipped++; continue; }
+        src.nama = slName;
         match = existing.find(function (x) {
-          var sameNik = slNik && String(x.nik || '').trim().toLowerCase() === slNik;
-          var sameName = String(x.nama || '').trim().toLowerCase() === slName.toLowerCase();
+          var sameNik = slNik && normText(x.nik).toLowerCase() === slNik;
+          var sameName = normText(x.nama).toLowerCase() === slName.toLowerCase();
           return sameNik || sameName;
         });
       } else if (entity === 'ChecklistNote') {
-        var cnText = String(src.teks || '').trim();
-        if (!cnText) continue;
+        var cnText = normText(src.teks);
+        if (!cnText) { skipped++; continue; }
         src.teks = cnText;
         src.urutan = Number(src.urutan || existing.length + 1);
-        match = existing.find(function (x) { return String(x.teks || '').trim().toLowerCase() === cnText.toLowerCase(); });
+        match = existing.find(function (x) { return normText(x.teks).toLowerCase() === cnText.toLowerCase(); });
       } else if (entity === 'AlasanPerubahan') {
-        var alName = String(src.nama || '').trim();
-        var alKat = String(src.kategori || 'LAINNYA').trim().toUpperCase();
-        if (!alName) continue;
+        var alName = normText(src.nama);
+        var alKat = normText(src.kategori || 'LAINNYA').toUpperCase();
+        if (!alName) { skipped++; continue; }
         src.nama = alName;
         src.kategori = alKat;
         match = existing.find(function (x) {
-          return String(x.nama || '').trim().toLowerCase() === alName.toLowerCase() &&
-            String(x.kategori || '').trim().toUpperCase() === alKat;
+          return normText(x.nama).toLowerCase() === alName.toLowerCase() &&
+            normText(x.kategori).toUpperCase() === alKat;
         });
       } else if (entity === 'Media') {
-        var mdName = String(src.nama || '').trim();
-        if (!mdName) continue;
+        var mdName = normText(src.nama);
+        if (!mdName) { skipped++; continue; }
         src.nama = mdName;
         src.eksklusif = !!src.eksklusif;
-        match = existing.find(function (x) { return String(x.nama || '').trim().toLowerCase() === mdName.toLowerCase(); });
+        match = existing.find(function (x) { return normText(x.nama).toLowerCase() === mdName.toLowerCase(); });
       } else {
         // Operator, TipeBus, Agency, DepoPool, JenisKerusakan
-        var genName = String(src.nama || '').trim();
-        if (!genName) continue;
+        var genName = normText(src.nama);
+        if (!genName) { skipped++; continue; }
         src.nama = genName;
-        match = existing.find(function (x) { return String(x.nama || '').trim().toLowerCase() === genName.toLowerCase(); });
+        match = existing.find(function (x) { return normText(x.nama).toLowerCase() === genName.toLowerCase(); });
       }
 
       if (match) {
@@ -1843,8 +1892,8 @@ function handleImportMaster(user, payload) {
 
     writeAllRows(entity, existing);
     invalidateEntityCache(entity);
-    writeAudit(user.username, entity, 'IMPORT', 'IMPORT_BATCH', '', 'Tambah: ' + added + ', Update: ' + updated, 'Impor Excel');
-    return { ok: true, data: { added: added, updated: updated, rows: readSheet(entity) }, error: null };
+    writeAudit(user.username, entity, 'IMPORT', 'IMPORT_BATCH', '', 'Tambah: ' + added + ', Update: ' + updated + ', Lewat: ' + skipped, 'Impor Excel');
+    return { ok: true, data: { added: added, updated: updated, skipped: skipped, rows: readSheet(entity) }, error: null };
   });
 }
 
@@ -2512,6 +2561,7 @@ function appendRows(name, records) {
   });
   var startRow = Math.max(sheet.getLastRow() + 1, 2);
   sheet.getRange(startRow, 1, matrix.length, headers.length).setValues(matrix);
+  SpreadsheetApp.flush();
 }
 
 function writeAllRows(name, records) {
@@ -2529,6 +2579,46 @@ function writeAllRows(name, records) {
     });
     sheet.getRange(2, 1, matrix.length, headers.length).setValues(matrix);
   }
+  SpreadsheetApp.flush();
+}
+
+function backfillRenopTipeBusIfNeeded(cachedRenop, cachedJenis) {
+  var renopList = cachedRenop || [];
+  var jenisList = cachedJenis || [];
+  if (renopList.length === 0 || jenisList.length === 0) return false;
+  var jMap = {};
+  for (var i = 0; i < jenisList.length; i++) {
+    jMap[String(jenisList[i].id)] = String(jenisList[i].tipe_bus_id || '');
+  }
+  var needsUpdate = renopList.some(function (r) {
+    return !String(r.tipe_bus_id || '').trim() && r.jenis_bus_id && jMap[String(r.jenis_bus_id)];
+  });
+  if (!needsUpdate) return false;
+  return withScriptLock(function () {
+    return backfillRenopTipeBus();
+  });
+}
+
+function backfillRenopTipeBus() {
+  var renopRaw = readSheetRaw('Renop');
+  var jenisRaw = readSheetRaw('JenisBus');
+  if (renopRaw.length === 0 || jenisRaw.length === 0) return false;
+  var jMap = {};
+  for (var i = 0; i < jenisRaw.length; i++) {
+    jMap[String(jenisRaw[i].id)] = String(jenisRaw[i].tipe_bus_id || '');
+  }
+  var changed = false;
+  for (var k = 0; k < renopRaw.length; k++) {
+    var row = renopRaw[k];
+    if (!String(row.tipe_bus_id || '').trim() && row.jenis_bus_id && jMap[String(row.jenis_bus_id)]) {
+      row.tipe_bus_id = jMap[String(row.jenis_bus_id)];
+      changed = true;
+    }
+  }
+  if (!changed) return false;
+  writeAllRows('Renop', renopRaw);
+  invalidateEntityCache('Renop');
+  return true;
 }
 
 function getRowById(name, id) {

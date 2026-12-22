@@ -37,6 +37,7 @@ const REFERENCE_MAP: Record<string, Array<{ table: MasterEntityName | 'orders' |
   Operator: [{ table: 'JenisBus', field: 'operator_id' }],
   TipeBus: [
     { table: 'JenisBus', field: 'tipe_bus_id' },
+    { table: 'Renop', field: 'tipe_bus_id' },
     { table: 'MatriksMedia', field: 'tipe_bus_id' },
     { table: 'barisOrders', field: 'tipe_bus_id' },
   ],
@@ -1026,8 +1027,19 @@ export async function demoDispatch<T>(
       }
     } else if (entity === 'Renop') {
       item.jumlah = Number(item.jumlah || 0);
-      if (!item.rute_id || !item.jenis_bus_id || isNaN(item.jumlah as number) || (item.jumlah as number) < 0) {
-        return { ok: false, data: null, error: 'Rute, Jenis Bus, dan jumlah valid wajib diisi.' };
+      item.jenis_bus_id = String(item.jenis_bus_id || '');
+      let tipeBusId = String(item.tipe_bus_id || '');
+      if (item.jenis_bus_id) {
+        const jb = state.master.JenisBus.find((j) => j.id === item.jenis_bus_id);
+        if (!jb) return { ok: false, data: null, error: 'Jenis Bus tidak ditemukan.' };
+        if (!tipeBusId) tipeBusId = jb.tipe_bus_id;
+        else if (jb.tipe_bus_id !== tipeBusId) {
+          return { ok: false, data: null, error: 'Jenis Bus tidak sesuai dengan Tipe Bus yang dipilih.' };
+        }
+      }
+      item.tipe_bus_id = tipeBusId;
+      if (!item.rute_id || !item.tipe_bus_id || isNaN(item.jumlah as number) || (item.jumlah as number) < 0) {
+        return { ok: false, data: null, error: 'Rute, Tipe Bus, dan jumlah valid wajib diisi.' };
       }
     }
 
@@ -1128,16 +1140,22 @@ export async function demoDispatch<T>(
     const now = new Date().toISOString();
 
     if (entity === 'Renop' && replaceAll) {
-      state.master.Renop = rows.map((r) => ({
-        id: generateId(),
-        created_at: now,
-        updated_at: now,
-        created_by: user.username,
-        aktif: true,
-        rute_id: String(r.rute_id || ''),
-        jenis_bus_id: String(r.jenis_bus_id || ''),
-        jumlah: Number(r.jumlah || 0),
-      }));
+      const jenisToTipe = new Map(state.master.JenisBus.map((j) => [j.id, j.tipe_bus_id]));
+      state.master.Renop = rows.map((r) => {
+        const jenisId = String(r.jenis_bus_id || '');
+        const tipeId = String(r.tipe_bus_id || (jenisId ? jenisToTipe.get(jenisId) || '' : ''));
+        return {
+          id: generateId(),
+          created_at: now,
+          updated_at: now,
+          created_by: user.username,
+          aktif: true,
+          rute_id: String(r.rute_id || ''),
+          tipe_bus_id: tipeId,
+          jenis_bus_id: jenisId,
+          jumlah: Number(r.jumlah || 0),
+        };
+      });
       pushAudit(state, user.username, 'Renop', 'IMPORT', 'REPLACE_ALL', '', `${rows.length} baris Renop baru`, 'Impor Excel Renop');
       return { ok: true, data: { saved: rows.length, rows: clone(state.master.Renop) } as T, error: null };
     }
