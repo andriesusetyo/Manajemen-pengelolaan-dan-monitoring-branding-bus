@@ -339,6 +339,10 @@ function doPost(e) {
         requireRoles(user, ['ADMIN', 'KOORDINATOR']);
         result = handleReplaceActiveUnitMedia(user, payload);
         break;
+      case 'replaceBrandUnitMedia':
+        requireRoles(user, ['ADMIN', 'KOORDINATOR']);
+        result = handleReplaceBrandUnitMedia(user, payload);
+        break;
       default:
         result = { ok: false, data: null, error: 'Action tidak dikenal: ' + action };
     }
@@ -4202,4 +4206,212 @@ function handleReplaceActiveUnitMedia(user, payload) {
   } finally {
     lock.releaseLock();
   }
+}
+
+function handleReplaceBrandUnitMedia(user, payload) {
+  var umId = String(payload.unit_media_id || '').trim();
+  var brandBaru = String(payload.brand_baru || '').trim();
+  var tglJadwal = String(payload.tanggal_jadwal || nowIso().slice(0, 10)).slice(0, 10);
+  var alasanId = String(payload.alasan_id || '').trim();
+  var catatan = String(payload.catatan || '').trim();
+  var buatTugas = payload.buat_tugas !== false;
+  var depoPoolId = String(payload.depo_pool_id || '').trim();
+  var petugasId = String(payload.petugas_id || '').trim();
+  var targetRaw = payload.target_tayang_baru;
+  var hasTarget = targetRaw !== '' && targetRaw !== null && targetRaw !== undefined;
+  var targetBaruNum = hasTarget ? Number(targetRaw) : null;
+
+  if (!umId) return { ok: false, data: null, error: 'Unit media wajib dipilih.' };
+  if (!brandBaru) return { ok: false, data: null, error: 'Nama brand / iklan baru wajib diisi.' };
+  if (!alasanId) return { ok: false, data: null, error: 'Alasan ganti iklan wajib dipilih.' };
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(tglJadwal)) {
+    return { ok: false, data: null, error: 'Tanggal jadwal copot-pasang tidak valid.' };
+  }
+  if (hasTarget && (!isFinite(targetBaruNum) || Math.floor(targetBaruNum) !== targetBaruNum || targetBaruNum < 1)) {
+    return { ok: false, data: null, error: 'Target tayang baru harus berupa angka bulat minimal 1 (atau kosongkan untuk order periode).' };
+  }
+  if (buatTugas && !depoPoolId) {
+    return { ok: false, data: null, error: 'Pilih Depo / Pool untuk tugas copot-pasang otomatis.' };
+  }
+
+  return withScriptLock(function () {
+    var units = readSheetRaw('UnitMedia');
+    var umLama = null;
+    for (var i = 0; i < units.length; i++) {
+      if (toBool(units[i].aktif) && units[i].id === umId) { umLama = units[i]; break; }
+    }
+    if (!umLama) return { ok: false, data: null, error: 'UnitMedia tidak ditemukan.' };
+    if (['AKTIF', 'MENUNGGU_KEPUTUSAN', 'MENUNGGU_PELEPASAN'].indexOf(String(umLama.status || '')) === -1) {
+      return { ok: false, data: null, error: 'Hanya unit berstatus AKTIF, MENUNGGU_KEPUTUSAN, atau MENUNGGU_PELEPASAN yang dapat diganti iklannya.' };
+    }
+
+    var boLama = getRowById('BarisOrder', umLama.baris_order_id);
+    if (!boLama || !toBool(boLama.aktif)) {
+      return { ok: false, data: null, error: 'Baris order kontrak tidak ditemukan.' };
+    }
+    var ord = boLama.order_id ? getRowById('Order', boLama.order_id) : null;
+    if (!ord || !toBool(ord.aktif)) {
+      return { ok: false, data: null, error: 'Order kontrak induk tidak ditemukan.' };
+    }
+    if (!isOrderOpenStatus(ord.status)) {
+      return { ok: false, data: null, error: 'Tidak dapat ganti iklan karena order kontrak sudah berstatus ' + ord.status + '.' };
+    }
+
+    var existingTugas = readSheetRaw('Tugas');
+    if (buatTugas) {
+      var dupLepas = existingTugas.some(function (t) {
+        return toBool(t.aktif) &&
+          t.jenis === 'PELEPASAN' &&
+          t.baris_order_id === boLama.id &&
+          t.armada_id === umLama.armada_id &&
+          ['DISETUJUI', 'DIBATALKAN'].indexOf(t.status) === -1;
+      });
+      if (dupLepas) {
+        return { ok: false, data: null, error: 'Bus ini sudah memiliki tugas PELEPASAN aktif untuk iklan lama.' };
+      }
+    }
+
+    var now = nowIso();
+    var oldStatus = String(umLama.status || '');
+    umLama.status = 'DIJADWALKAN_LEPAS';
+    umLama.tanggal_akhir_hitung = tglJadwal;
+    umLama.updated_at = now;
+    updateRowById('UnitMedia', umLama.id, umLama);
+
+    var stopNote = 'Ganti iklan ke "' + brandBaru + '"' + (catatan ? ' · ' + catatan : '');
+    var stopRec = buildBaseRecord(user.username, now, {
+      unit_media_id: umLama.id,
+      tanggal_keputusan: tglJadwal,
+      alasan_id: alasanId,
+      catatan: stopNote
+    });
+    appendRows('KeputusanStop', [stopRec]);
+
+    var boBaruSheet = buildBaseRecord(user.username, now, {
+      order_id: boLama.order_id,
+      brand: brandBaru,
+      rute_id: String(boLama.rute_id || ''),
+      tipe_bus_id: String(boLama.tipe_bus_id || ''),
+      jenis_bus_id: String(boLama.jenis_bus_id || ''),
+      media_ids: JSON.stringify([String(umLama.media_id || '')]),
+      jumlah_unit: 1,
+      tanggal_awal: String(boLama.tanggal_awal || '').slice(0, 10),
+      tanggal_akhir: String(boLama.tanggal_akhir || '').slice(0, 10),
+      pola_hari: boLama.pola_hari === 'HARI_KERJA' ? 'HARI_KERJA' : 'SETIAP_HARI',
+      target_tayang: hasTarget ? targetBaruNum : ''
+    });
+    appendRows('BarisOrder', [boBaruSheet]);
+
+    var boBaruResp = {
+      id: boBaruSheet.id,
+      created_at: boBaruSheet.created_at,
+      updated_at: boBaruSheet.updated_at,
+      created_by: boBaruSheet.created_by,
+      aktif: true,
+      order_id: boBaruSheet.order_id,
+      brand: boBaruSheet.brand,
+      rute_id: boBaruSheet.rute_id,
+      tipe_bus_id: boBaruSheet.tipe_bus_id,
+      jenis_bus_id: boBaruSheet.jenis_bus_id,
+      media_ids: [String(umLama.media_id || '')],
+      jumlah_unit: 1,
+      tanggal_awal: boBaruSheet.tanggal_awal,
+      tanggal_akhir: boBaruSheet.tanggal_akhir,
+      pola_hari: boBaruSheet.pola_hari,
+      target_tayang: hasTarget ? targetBaruNum : null
+    };
+
+    var umBaru = buildBaseRecord(user.username, now, {
+      baris_order_id: boBaruSheet.id,
+      armada_id: String(umLama.armada_id || ''),
+      media_id: String(umLama.media_id || ''),
+      status: 'DIJADWALKAN_PASANG',
+      target_tayang: hasTarget ? targetBaruNum : '',
+      tanggal_mulai_tayang: '',
+      tanggal_akhir_hitung: '',
+      induk_unit_id: umLama.id,
+      status_nobody: 'TERKONFIRMASI'
+    });
+    appendRows('UnitMedia', [umBaru]);
+    units.push(umBaru);
+
+    var gantiRec = buildBaseRecord(user.username, now, {
+      unit_lama_id: umLama.id,
+      unit_baru_id: umBaru.id,
+      tanggal_penggantian: tglJadwal,
+      sisa_dipindah: 0,
+      alasan_id: alasanId,
+      catatan: 'Ganti iklan: ' + String(boLama.brand || '') + ' → ' + brandBaru + (catatan ? ' · ' + catatan : '')
+    });
+    appendRows('Penggantian', [gantiRec]);
+
+    var createdTugas = [];
+    if (buatTugas) {
+      var tLepas = buildBaseRecord(user.username, now, {
+        jenis: 'PELEPASAN',
+        baris_order_id: boLama.id,
+        armada_id: String(umLama.armada_id || ''),
+        petugas_id: petugasId,
+        tanggal_jadwal: tglJadwal,
+        depo_pool_id: depoPoolId,
+        status: 'DIJADWALKAN'
+      });
+      var tPasang = buildBaseRecord(user.username, now, {
+        jenis: 'PEMASANGAN',
+        baris_order_id: boBaruSheet.id,
+        armada_id: String(umLama.armada_id || ''),
+        petugas_id: petugasId,
+        tanggal_jadwal: tglJadwal,
+        depo_pool_id: depoPoolId,
+        status: 'DIJADWALKAN'
+      });
+      appendRows('Tugas', [tLepas, tPasang]);
+      createdTugas.push(tLepas, tPasang);
+      invalidateEntityCache('Tugas');
+    }
+
+    invalidateEntityCache('UnitMedia');
+    invalidateEntityCache('BarisOrder');
+    invalidateEntityCache('KeputusanStop');
+    invalidateEntityCache('Penggantian');
+    var updatedOrder = syncOrderStatusByBaris(boLama.id, units, now, user.username, 'Ganti iklan berpasangan');
+    writeAudit(
+      user.username,
+      'UnitMedia',
+      umLama.id,
+      'GANTI_IKLAN',
+      String(boLama.brand || '') + ' (' + oldStatus + ')',
+      brandBaru + (hasTarget ? ' (target ' + targetBaruNum + ')' : ' (periode)'),
+      gsGetAlasanNama(alasanId) + (catatan ? ' · ' + catatan : '')
+    );
+
+    return {
+      ok: true,
+      data: {
+        unitLama: umLama,
+        unitBaru: {
+          id: umBaru.id,
+          created_at: umBaru.created_at,
+          updated_at: umBaru.updated_at,
+          created_by: umBaru.created_by,
+          aktif: true,
+          baris_order_id: umBaru.baris_order_id,
+          armada_id: umBaru.armada_id,
+          media_id: umBaru.media_id,
+          status: umBaru.status,
+          target_tayang: hasTarget ? targetBaruNum : null,
+          tanggal_mulai_tayang: '',
+          tanggal_akhir_hitung: '',
+          induk_unit_id: umBaru.induk_unit_id,
+          status_nobody: umBaru.status_nobody
+        },
+        barisOrderBaru: boBaruResp,
+        keputusanStop: stopRec,
+        penggantian: gantiRec,
+        createdTugas: createdTugas,
+        order: updatedOrder
+      },
+      error: null
+    };
+  });
 }

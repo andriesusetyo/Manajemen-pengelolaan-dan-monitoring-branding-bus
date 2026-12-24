@@ -447,13 +447,19 @@ export default function App() {
       if (patch.keputusanStop !== undefined) next.keputusanStop = patch.keputusanStop;
       if (patch.penggantian !== undefined) next.penggantian = patch.penggantian;
       if (patch.unitMedia !== undefined) next.unitMedia = patch.unitMedia;
+      if (patch.barisOrders !== undefined) next.barisOrders = patch.barisOrders;
       if (patch.tugas !== undefined) next.tugas = patch.tugas;
       if (patch.order) {
         next.orders = prev.orders.map((o) => (o.id === patch.order!.id ? patch.order! : o));
       }
       if (patch.lastUploadDate !== undefined) next.lastUploadDate = patch.lastUploadDate;
       void saveTayangSnapshot(next, patch.lastUploadDate !== undefined);
-      if (patch.unitMedia !== undefined || patch.tugas !== undefined || patch.order !== undefined) {
+      if (
+        patch.unitMedia !== undefined ||
+        patch.barisOrders !== undefined ||
+        patch.tugas !== undefined ||
+        patch.order !== undefined
+      ) {
         void saveOperasionalSnapshot(next);
       }
       return next;

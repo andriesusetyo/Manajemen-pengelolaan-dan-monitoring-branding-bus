@@ -15,6 +15,7 @@ import {
   X,
 } from 'lucide-react';
 import type {
+  BarisOrder,
   BootstrapData,
   DataDispatch,
   DataRealisasi,
@@ -50,6 +51,7 @@ export interface TayangStatePatch {
   dataDispatch?: DataDispatch[];
   dataRealisasi?: DataRealisasi[];
   tayangHarian?: TayangHarian[];
+  barisOrders?: BarisOrder[];
   unitMedia?: UnitMedia[];
   perpanjangan?: Perpanjangan[];
   keputusanStop?: KeputusanStop[];
@@ -115,6 +117,16 @@ export const TayangView: React.FC<TayangViewProps> = ({ data, onPatch, onNotify 
   const [replaceNote, setReplaceNote] = useState('');
   const [replaceBuatTugas, setReplaceBuatTugas] = useState(true);
   const [replaceDepoId, setReplaceDepoId] = useState('');
+
+  const [brandTarget, setBrandTarget] = useState<UnitProgressSummary | null>(null);
+  const [brandBaru, setBrandBaru] = useState('');
+  const [brandTargetTayang, setBrandTargetTayang] = useState('');
+  const [brandTanggal, setBrandTanggal] = useState(todayWIB());
+  const [brandBuatTugas, setBrandBuatTugas] = useState(true);
+  const [brandDepoId, setBrandDepoId] = useState('');
+  const [brandPetugasId, setBrandPetugasId] = useState('');
+  const [brandAlasan, setBrandAlasan] = useState('');
+  const [brandNote, setBrandNote] = useState('');
 
   const [savingDecision, setSavingDecision] = useState(false);
 
@@ -477,6 +489,84 @@ export const TayangView: React.FC<TayangViewProps> = ({ data, onPatch, onNotify 
       `Bus diganti. Sisa target (${res.data.penggantian.sisa_dipindah} tayang) dipindahkan ke unit baru.`
     );
   };
+
+  const handleConfirmReplaceBrand = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!brandTarget || !brandBaru.trim() || !brandAlasan) return;
+    if (brandBuatTugas && !brandDepoId) {
+      onNotify('error', 'Pilih Depo / Pool untuk tugas copot-pasang otomatis.');
+      return;
+    }
+    const targetTrim = brandTargetTayang.trim();
+    if (targetTrim !== '') {
+      const parsedTarget = Number(targetTrim);
+      if (!Number.isInteger(parsedTarget) || parsedTarget < 1) {
+        onNotify('error', 'Target tayang baru harus berupa angka bulat minimal 1 (atau kosongkan untuk order periode).');
+        return;
+      }
+    }
+    setSavingDecision(true);
+    const res = await apiCall<{
+      unitLama: UnitMedia;
+      unitBaru: UnitMedia;
+      barisOrderBaru: BarisOrder;
+      keputusanStop: KeputusanStop;
+      penggantian: Penggantian;
+      createdTugas: Tugas[];
+      order?: OrderRecord | null;
+    }>('replaceBrandUnitMedia', {
+      unit_media_id: brandTarget.unit.id,
+      brand_baru: brandBaru.trim(),
+      target_tayang_baru: targetTrim === '' ? null : Number(targetTrim),
+      tanggal_jadwal: brandTanggal,
+      alasan_id: brandAlasan,
+      catatan: brandNote,
+      buat_tugas: brandBuatTugas,
+      depo_pool_id: brandDepoId,
+      petugas_id: brandPetugasId,
+    });
+    setSavingDecision(false);
+    if (!res.ok || !res.data) {
+      onNotify('error', res.error || 'Gagal menjadwalkan copot-pasang ganti iklan.');
+      return;
+    }
+    onPatch({
+      unitMedia: [
+        ...unitMedia.map((u) => (u.id === res.data!.unitLama.id ? res.data!.unitLama : u)),
+        res.data.unitBaru,
+      ],
+      barisOrders: [...barisOrders, res.data.barisOrderBaru],
+      keputusanStop: [res.data.keputusanStop, ...(data.keputusanStop || [])],
+      penggantian: [res.data.penggantian, ...(data.penggantian || [])],
+      tugas:
+        res.data.createdTugas.length > 0
+          ? [...res.data.createdTugas, ...data.tugas]
+          : undefined,
+      order: res.data.order,
+    });
+    setBrandTarget(null);
+    onNotify(
+      'success',
+      res.data.createdTugas.length > 0
+        ? `Ganti iklan ke "${res.data.barisOrderBaru.brand}" dibuat di kontrak ${brandTarget.noOrder} lengkap dengan tugas Pelepasan & Pemasangan.`
+        : `Ganti iklan ke "${res.data.barisOrderBaru.brand}" dibuat di kontrak ${brandTarget.noOrder}.`
+    );
+  };
+
+  const brandAlasanOptions = useMemo(() => {
+    const prio: Record<string, number> = { JADWAL: 0, STOP: 1, LAINNYA: 2 };
+    return master.AlasanPerubahan.filter((a) => a.aktif).sort((a, b) => {
+      const pa = prio[a.kategori] ?? 3;
+      const pb = prio[b.kategori] ?? 3;
+      if (pa !== pb) return pa - pb;
+      return String(a.nama ?? '').localeCompare(String(b.nama ?? ''));
+    });
+  }, [master.AlasanPerubahan]);
+
+  const brandTargetBo = useMemo(
+    () => (brandTarget ? barisOrders.find((b) => b.id === brandTarget.unit.baris_order_id) || null : null),
+    [barisOrders, brandTarget]
+  );
 
   const replacementCandidates = useMemo(() => {
     if (!replaceTarget) return [];
@@ -996,7 +1086,7 @@ export const TayangView: React.FC<TayangViewProps> = ({ data, onPatch, onNotify 
         <div className="space-y-4">
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
             <p className="text-xs text-slate-600">
-              Ambang peringatan aktif: <strong>{ambang}%</strong> dari target tayang. Setiap keputusan Perpanjang, Stop, atau Ganti Bus wajib mencantumkan alasan.
+              Ambang peringatan aktif: <strong>{ambang}%</strong> dari target tayang. Setiap keputusan Perpanjang, Ganti Iklan, Ganti Bus, atau Stop wajib mencantumkan alasan.
             </p>
             <div className="relative min-w-[220px]">
               <Search className="h-3.5 w-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" aria-hidden="true" />
@@ -1064,6 +1154,24 @@ export const TayangView: React.FC<TayangViewProps> = ({ data, onPatch, onNotify 
                       >
                         <CalendarPlus className="h-3.5 w-3.5" aria-hidden="true" />
                         Perpanjang
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setBrandTarget(item);
+                          setBrandBaru('');
+                          setBrandTargetTayang(item.target ? String(item.target) : '');
+                          setBrandTanggal(todayWIB());
+                          setBrandBuatTugas(true);
+                          setBrandDepoId('');
+                          setBrandPetugasId('');
+                          setBrandAlasan('');
+                          setBrandNote('');
+                        }}
+                        className="inline-flex items-center gap-1.5 rounded-lg border border-teal-300 bg-teal-50 px-3 py-1.5 text-xs font-semibold text-teal-900 hover:bg-teal-100 min-h-[38px]"
+                      >
+                        <RefreshCw className="h-3.5 w-3.5" aria-hidden="true" />
+                        Ganti Iklan
                       </button>
                       <button
                         type="button"
@@ -1257,6 +1365,173 @@ export const TayangView: React.FC<TayangViewProps> = ({ data, onPatch, onNotify 
               <div className="flex justify-end gap-2 pt-2 border-t border-slate-100">
                 <button type="button" onClick={() => setReplaceTarget(null)} className="rounded-lg border border-slate-300 px-4 py-2 text-xs min-h-[38px]">Batal</button>
                 <button type="submit" disabled={savingDecision || !replaceArmadaId || !replaceAlasan} className="rounded-lg bg-amber-600 px-4 py-2 text-xs font-semibold text-white hover:bg-amber-700 disabled:opacity-50 min-h-[38px]">Ganti Bus Aktif</button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* Modal Ganti Iklan (Copot-Pasang Berpasangan dalam Kontrak Sama) */}
+      {brandTarget && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/55 modal-safe-pad">
+          <div className="w-full max-w-md max-h-[92dvh] flex flex-col rounded-2xl border border-slate-200 bg-white shadow-xl overflow-hidden">
+            <div className="px-5 py-3.5 border-b border-slate-200 flex items-center justify-between shrink-0">
+              <h3 className="text-sm font-bold text-slate-900">
+                Ganti Iklan (Copot-Pasang) — {brandTarget.nomorBody}
+              </h3>
+              <button
+                type="button"
+                onClick={() => setBrandTarget(null)}
+                className="p-1 text-slate-500"
+                aria-label="Tutup"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+            <form onSubmit={handleConfirmReplaceBrand} className="flex-1 overflow-y-auto p-5 space-y-4">
+              <div className="rounded-lg border border-teal-200 bg-teal-50/70 p-3 text-xs text-teal-950 space-y-1">
+                <p>
+                  <strong>Kontrak:</strong> <span className="font-mono">{brandTarget.noOrder}</span> ({brandTarget.agencyNama})
+                </p>
+                <p>
+                  <strong>Iklan Lama:</strong> {brandTarget.brand} · {brandTarget.mediaNama}
+                </p>
+                {brandTargetBo && (
+                  <p>
+                    <strong>Periode Tetap:</strong> {formatTanggalID(brandTargetBo.tanggal_awal)} s.d.{' '}
+                    {formatTanggalID(brandTargetBo.tanggal_akhir)}
+                  </p>
+                )}
+                <p className="text-[11px] text-teal-900/90 pt-0.5">
+                  Iklan lama otomatis ditandai <strong>DIJADWALKAN_LEPAS</strong>, iklan baru dibuat di kontrak yang sama dengan <strong>target tayang dimulai baru dari 0</strong>, dan 2 tugas berpasangan (<strong>Pelepasan + Pemasangan</strong>) dijadwalkan sekaligus.
+                </p>
+              </div>
+              <div>
+                <label className="block text-xs font-semibold text-slate-800 mb-1">
+                  Nama Brand / Iklan Baru <span className="text-red-600">*</span>
+                </label>
+                <input
+                  required
+                  type="text"
+                  value={brandBaru}
+                  onChange={(e) => setBrandBaru(e.target.value)}
+                  placeholder="Contoh: Brand Kampanye Q2"
+                  className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm min-h-[42px]"
+                />
+              </div>
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-xs font-semibold text-slate-800 mb-1">
+                    Target Tayang Baru
+                  </label>
+                  <input
+                    type="number"
+                    min={1}
+                    step={1}
+                    value={brandTargetTayang}
+                    onChange={(e) => setBrandTargetTayang(e.target.value)}
+                    placeholder="Kosong = periode"
+                    className="w-full rounded-lg border border-slate-300 px-2.5 py-2 text-xs tabular-nums min-h-[40px]"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold text-slate-800 mb-1">
+                    Tgl Copot-Pasang <span className="text-red-600">*</span>
+                  </label>
+                  <input
+                    required
+                    type="date"
+                    value={brandTanggal}
+                    onChange={(e) => setBrandTanggal(e.target.value)}
+                    className="w-full rounded-lg border border-slate-300 px-2.5 py-2 text-xs min-h-[40px]"
+                  />
+                </div>
+              </div>
+              <label className="flex items-center gap-2 text-xs text-slate-700">
+                <input
+                  type="checkbox"
+                  checked={brandBuatTugas}
+                  onChange={(e) => setBrandBuatTugas(e.target.checked)}
+                  className="rounded border-slate-300"
+                />
+                Buat otomatis 2 tugas berpasangan (Pelepasan &amp; Pemasangan)
+              </label>
+              {brandBuatTugas && (
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div>
+                    <label className="block text-xs font-semibold text-slate-800 mb-1">
+                      Depo / Pool <span className="text-red-600">*</span>
+                    </label>
+                    <SearchableSelect
+                      required
+                      value={brandDepoId}
+                      onChange={(e) => setBrandDepoId(e.target.value)}
+                      className="w-full rounded-lg border border-slate-300 px-2.5 py-2 text-xs min-h-[40px]"
+                    >
+                      <option value="">Pilih Depo / Pool...</option>
+                      {master.DepoPool.filter((d) => d.aktif).map((d) => (
+                        <option key={d.id} value={d.id}>{d.nama}</option>
+                      ))}
+                    </SearchableSelect>
+                  </div>
+                  <div>
+                    <label className="block text-xs font-semibold text-slate-800 mb-1">
+                      Petugas (Opsional)
+                    </label>
+                    <SearchableSelect
+                      value={brandPetugasId}
+                      onChange={(e) => setBrandPetugasId(e.target.value)}
+                      className="w-full rounded-lg border border-slate-300 px-2.5 py-2 text-xs min-h-[40px]"
+                    >
+                      <option value="">Semua Petugas</option>
+                      {data.petugasList.map((p) => (
+                        <option key={p.id} value={p.id}>{p.nama}</option>
+                      ))}
+                    </SearchableSelect>
+                  </div>
+                </div>
+              )}
+              <div>
+                <label className="block text-xs font-semibold text-slate-800 mb-1">
+                  Alasan Ganti Iklan <span className="text-red-600">*</span>
+                </label>
+                <SearchableSelect
+                  required
+                  value={brandAlasan}
+                  onChange={(e) => setBrandAlasan(e.target.value)}
+                  className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm min-h-[42px]"
+                >
+                  <option value="">Pilih alasan...</option>
+                  {brandAlasanOptions.map((a) => (
+                    <option key={a.id} value={a.id}>{a.nama}</option>
+                  ))}
+                </SearchableSelect>
+              </div>
+              <div>
+                <label className="block text-xs font-semibold text-slate-800 mb-1">Catatan</label>
+                <textarea
+                  rows={2}
+                  value={brandNote}
+                  onChange={(e) => setBrandNote(e.target.value)}
+                  placeholder="Keterangan pergantian materi / desain iklan..."
+                  className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
+                />
+              </div>
+              <div className="flex justify-end gap-2 pt-2 border-t border-slate-100">
+                <button
+                  type="button"
+                  onClick={() => setBrandTarget(null)}
+                  className="rounded-lg border border-slate-300 px-4 py-2 text-xs min-h-[38px]"
+                >
+                  Batal
+                </button>
+                <button
+                  type="submit"
+                  disabled={savingDecision || !brandBaru.trim() || !brandAlasan || (brandBuatTugas && !brandDepoId)}
+                  className="rounded-lg bg-teal-700 px-4 py-2 text-xs font-semibold text-white hover:bg-teal-800 disabled:opacity-50 min-h-[38px]"
+                >
+                  {savingDecision ? 'Menyimpan...' : 'Jadwalkan Copot-Pasang'}
+                </button>
               </div>
             </form>
           </div>

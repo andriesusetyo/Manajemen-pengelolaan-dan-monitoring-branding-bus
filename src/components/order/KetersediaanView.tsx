@@ -1,7 +1,12 @@
 import React, { useMemo, useState } from 'react';
 import { Search } from 'lucide-react';
 import type { BarisOrder, MasterDataMap, OrderRecord, UnitMedia } from '../../types';
-import { calcAvailability, isMediaSupported, OCCUPIED_UNIT_STATUSES } from '../../lib/availability';
+import {
+  calcAvailability,
+  isMediaSupported,
+  isPairedTransitionChild,
+  OCCUPIED_UNIT_STATUSES,
+} from '../../lib/availability';
 import { formatMediaKategori } from '../../lib/utils';
 import { BodyNumberPicker } from './BodyNumberPicker';
 import { SearchableSelect } from '../SearchableSelect';
@@ -105,9 +110,11 @@ export const KetersediaanView: React.FC<KetersediaanViewProps> = ({
       else comboSet.set(key, { ruteId, tipeId, jenisId, renopJumlah: Number(rn.jumlah || 0) });
     }
 
+    const unitById = new Map(unitMedia.map((u) => [u.id, u]));
     const defaultOccupiedCount = new Map<string, number>();
     for (const um of unitMedia) {
       if (!um.aktif || !OCCUPIED_UNIT_STATUSES.has(um.status)) continue;
+      if (isPairedTransitionChild(um, unitById)) continue;
       const bo = boMap.get(um.baris_order_id);
       if (!bo) continue;
       const ruteId = String(bo.rute_id ?? '').trim();

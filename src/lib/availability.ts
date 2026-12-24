@@ -60,6 +60,26 @@ export function isMediaSupported(
 }
 
 /**
+ * Mengecek apakah sebuah UnitMedia adalah unit pengganti (copot-pasang berpasangan)
+ * yang induknya pada bus & media sama masih berstatus DIJADWALKAN_LEPAS.
+ * Dipakai agar satu slot fisik bus tidak terhitung ganda selama masa transisi.
+ */
+export function isPairedTransitionChild(
+  um: UnitMedia,
+  unitById: Map<string, UnitMedia>
+): boolean {
+  if (!um.induk_unit_id) return false;
+  const parent = unitById.get(um.induk_unit_id);
+  return Boolean(
+    parent &&
+      parent.aktif &&
+      parent.armada_id === um.armada_id &&
+      parent.media_id === um.media_id &&
+      parent.status === 'DIJADWALKAN_LEPAS'
+  );
+}
+
+/**
  * Hitung ketersediaan per (rute_id, tipe_bus_id, media_id) dan opsional jenis_bus_id:
  * kuota Renop yang mendukung media - jumlah UnitMedia yang sedang menempati media itu di rute+tipe(+jenis) tsb.
  */
@@ -77,6 +97,7 @@ export function calcAvailability(
   const armadaJenisMap = targetJenisId
     ? new Map(master.Armada.map((a) => [a.id, String(a.jenis_bus_id ?? '').trim()]))
     : null;
+  const unitById = new Map(unitMedia.map((u) => [u.id, u]));
 
   let totalRenop = 0;
   for (const rn of master.Renop) {
@@ -101,6 +122,7 @@ export function calcAvailability(
   for (const um of unitMedia) {
     if (!um.aktif || !OCCUPIED_UNIT_STATUSES.has(um.status)) continue;
     if (um.media_id !== mediaId) continue;
+    if (isPairedTransitionChild(um, unitById)) continue;
     const bo = barisMatchMap.get(um.baris_order_id);
     if (!bo) continue;
     if (targetJenisId) {
