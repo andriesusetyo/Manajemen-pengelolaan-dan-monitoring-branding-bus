@@ -557,7 +557,6 @@ export function buildUnitProgressList(data: BootstrapData): UnitProgressSummary[
   const boMap = new Map(barisOrders.map((b) => [b.id, b]));
   const agencyMap = new Map(master.Agency.map((a) => [a.id, a.nama]));
   const armadaMap = new Map(master.Armada.map((a) => [a.id, a]));
-  const jbMap = new Map(master.JenisBus.map((j) => [j.id, j]));
   const opMap = new Map(master.Operator.map((o) => [o.id, o.nama]));
   const ruteMap = new Map(master.Rute.map((r) => [r.id, r]));
   const mediaMap = new Map(master.Media.map((m) => [m.id, m.nama]));
@@ -576,7 +575,7 @@ export function buildUnitProgressList(data: BootstrapData): UnitProgressSummary[
       const bo = boMap.get(u.baris_order_id);
       const ord = bo ? orderMap.get(bo.order_id) : undefined;
       const bus = armadaMap.get(u.armada_id);
-      const jb = bus ? jbMap.get(bus.jenis_bus_id) : undefined;
+      const opId = bus?.operator_id || bo?.operator_id || '';
       const rt = bo ? ruteMap.get(bo.rute_id) : undefined;
       const rows = rowsByUnit.get(u.id) || [];
       const verifiedDays = rows.filter((r) => r.status === 'TERVERIFIKASI').length;
@@ -600,7 +599,7 @@ export function buildUnitProgressList(data: BootstrapData): UnitProgressSummary[
         agencyNama: ord ? agencyMap.get(ord.agency_id) || '-' : '-',
         brand: bo?.brand || '-',
         nomorBody: bus?.nomor_body || u.armada_id,
-        operatorNama: jb ? opMap.get(jb.operator_id) || '-' : '-',
+        operatorNama: opId ? opMap.get(opId) || '-' : '-',
         ruteLabel: rt ? `${rt.kode_rute} — ${rt.nama_rute}` : '-',
         mediaNama: mediaMap.get(u.media_id) || u.media_id,
         target,
@@ -731,7 +730,6 @@ export function buildMatriksHarian(data: BootstrapData, filter: MatriksHarianFil
   const boMap = new Map(barisOrders.map((b) => [b.id, b]));
   const agencyMap = new Map(master.Agency.map((a) => [a.id, a.nama]));
   const armadaMap = new Map(master.Armada.map((a) => [a.id, a]));
-  const jbMap = new Map(master.JenisBus.map((j) => [j.id, j]));
   const opMap = new Map(master.Operator.map((o) => [o.id, o.nama]));
   const ruteMap = new Map(master.Rute.map((r) => [r.id, r]));
   const mediaMap = new Map(master.Media.map((m) => [m.id, m.nama]));
@@ -755,7 +753,7 @@ export function buildMatriksHarian(data: BootstrapData, filter: MatriksHarianFil
     const bo = boMap.get(um.baris_order_id);
     const ord = bo ? orderMap.get(bo.order_id) : undefined;
     const bus = armadaMap.get(um.armada_id);
-    const jb = bus ? jbMap.get(bus.jenis_bus_id) : undefined;
+    const opId = bus?.operator_id || bo?.operator_id || '';
     const rt = bo ? ruteMap.get(bo.rute_id) : undefined;
     const cells = cellsByUnit.get(um.id) || {};
 
@@ -765,14 +763,14 @@ export function buildMatriksHarian(data: BootstrapData, filter: MatriksHarianFil
       continue;
     }
     if (filter.orderId && bo?.order_id !== filter.orderId) continue;
-    if (filter.operatorId && jb?.operator_id !== filter.operatorId) continue;
+    if (filter.operatorId && opId !== filter.operatorId) continue;
 
     const nomorBody = bus?.nomor_body || um.armada_id;
     const brand = bo?.brand || '-';
     const noOrder = ord?.no_order || '-';
     const kodeRuteOrder = rt?.kode_rute || '-';
     const agencyNama = ord ? agencyMap.get(ord.agency_id) || '-' : '-';
-    const operatorNama = jb ? opMap.get(jb.operator_id) || '-' : '-';
+    const operatorNama = opId ? opMap.get(opId) || '-' : '-';
     const mediaNama = mediaMap.get(um.media_id) || um.media_id;
 
     if (q) {

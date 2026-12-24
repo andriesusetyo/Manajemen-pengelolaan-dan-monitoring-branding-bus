@@ -394,12 +394,17 @@ export const TayangView: React.FC<TayangViewProps> = ({ data, onPatch, onNotify 
   const handleConfirmExtend = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!extendTarget || !extendAlasan) return;
+    const tambahanNum = Number(extendTambahan);
+    if (!Number.isInteger(tambahanNum) || tambahanNum < 1) {
+      onNotify('error', 'Tambahan hari perpanjangan harus berupa angka bulat minimal 1.');
+      return;
+    }
     setSavingDecision(true);
     const res = await apiCall<{ unitMedia: UnitMedia; perpanjangan: Perpanjangan }>(
       'extendUnitMedia',
       {
         unit_media_id: extendTarget.unit.id,
-        tambahan: Math.max(1, Number(extendTambahan || 1)),
+        tambahan: tambahanNum,
         alasan_id: extendAlasan,
         catatan: extendNote,
       }
@@ -1173,22 +1178,24 @@ export const TayangView: React.FC<TayangViewProps> = ({ data, onPatch, onNotify 
                         <RefreshCw className="h-3.5 w-3.5" aria-hidden="true" />
                         Ganti Iklan
                       </button>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setReplaceTarget(item);
-                          setReplaceArmadaId('');
-                          setReplaceTanggal(todayWIB());
-                          setReplaceAlasan('');
-                          setReplaceDepoId('');
-                          setReplaceNote('');
-                          setReplaceBuatTugas(true);
-                        }}
-                        className="inline-flex items-center gap-1.5 rounded-lg border border-amber-300 bg-amber-50 px-3 py-1.5 text-xs font-semibold text-amber-900 hover:bg-amber-100 min-h-[38px]"
-                      >
-                        <ArrowRightLeft className="h-3.5 w-3.5" aria-hidden="true" />
-                        Ganti Bus
-                      </button>
+                      {['AKTIF', 'MENUNGGU_KEPUTUSAN'].includes(item.unit.status) && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setReplaceTarget(item);
+                            setReplaceArmadaId('');
+                            setReplaceTanggal(todayWIB());
+                            setReplaceAlasan('');
+                            setReplaceDepoId('');
+                            setReplaceNote('');
+                            setReplaceBuatTugas(true);
+                          }}
+                          className="inline-flex items-center gap-1.5 rounded-lg border border-amber-300 bg-amber-50 px-3 py-1.5 text-xs font-semibold text-amber-900 hover:bg-amber-100 min-h-[38px]"
+                        >
+                          <ArrowRightLeft className="h-3.5 w-3.5" aria-hidden="true" />
+                          Ganti Bus
+                        </button>
+                      )}
                       <button
                         type="button"
                         onClick={() => {

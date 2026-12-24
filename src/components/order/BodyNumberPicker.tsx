@@ -9,7 +9,7 @@ interface BodyNumberPickerProps {
   barisOrders: BarisOrder[];
   unitMedia: UnitMedia[];
   tipeBusId: string;
-  jenisBusId?: string;
+  operatorId?: string;
   mediaIds: string[];
   selectedIds: string[];
   onChange: (nextIds: string[]) => void;
@@ -23,7 +23,7 @@ export const BodyNumberPicker: React.FC<BodyNumberPickerProps> = ({
   barisOrders,
   unitMedia,
   tipeBusId,
-  jenisBusId,
+  operatorId,
   mediaIds,
   selectedIds,
   onChange,
@@ -42,9 +42,9 @@ export const BodyNumberPicker: React.FC<BodyNumberPickerProps> = ({
         tipeBusId,
         mediaIds,
         excludeBarisOrderId,
-        jenisBusId
+        operatorId
       ),
-    [master, orders, barisOrders, unitMedia, tipeBusId, mediaIds, excludeBarisOrderId, jenisBusId]
+    [master, orders, barisOrders, unitMedia, tipeBusId, mediaIds, excludeBarisOrderId, operatorId]
   );
 
   const filtered = useMemo(() => {
@@ -54,7 +54,7 @@ export const BodyNumberPicker: React.FC<BodyNumberPickerProps> = ({
       (c) =>
         String(c.armada.nomor_body ?? '').toLowerCase().includes(q) ||
         String(c.armada.nomor_body_norm ?? '').toLowerCase().includes(q) ||
-        String(c.jenisLabel ?? '').toLowerCase().includes(q) ||
+        String(c.tipeNama ?? '').toLowerCase().includes(q) ||
         String(c.operatorNama ?? '').toLowerCase().includes(q)
     );
   }, [candidates, query]);
@@ -82,7 +82,7 @@ export const BodyNumberPicker: React.FC<BodyNumberPickerProps> = ({
             type="search"
             value={query}
             onChange={(e) => setQuery(e.target.value)}
-            placeholder="Cari nomor body, jenis bus, atau operator..."
+            placeholder="Cari nomor body, tipe bus, atau operator..."
             className="w-full rounded-lg border border-slate-300 bg-white pl-9 pr-3 py-2 text-sm min-h-[40px]"
           />
         </div>
@@ -127,14 +127,14 @@ export const BodyNumberPicker: React.FC<BodyNumberPickerProps> = ({
                     {c.armada.nomor_body}
                   </span>
                   <span className="text-xs text-slate-500">
-                    {c.jenisLabel} · {c.operatorNama}
+                    {c.tipeNama} · {c.operatorNama}
                   </span>
                 </div>
 
                 {!c.supported && (
                   <p className="mt-1 flex items-center gap-1 text-xs text-amber-700">
                     <AlertTriangle className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-                    Matriks Media: jenis bus ini belum mendukung seluruh media yang dipilih.
+                    Matriks Media: tipe bus & operator ini belum mendukung seluruh media yang dipilih.
                   </p>
                 )}
 
@@ -174,7 +174,7 @@ export const BodyNumberPicker: React.FC<BodyNumberPickerProps> = ({
 
         {filtered.length === 0 && (
           <div className="p-6 text-center text-xs text-slate-500">
-            Tidak ada armada untuk tipe/jenis bus ini yang cocok dengan pencarian.
+            Tidak ada armada untuk tipe bus &amp; operator ini yang cocok dengan pencarian.
           </div>
         )}
       </div>

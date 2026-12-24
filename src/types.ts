@@ -47,7 +47,10 @@ export interface JenisBus extends BaseEntity {
 export interface Armada extends BaseEntity {
   nomor_body: string;
   nomor_body_norm: string;
-  jenis_bus_id: string;
+  tipe_bus_id: string;
+  operator_id: string;
+  /** Kolom warisan dari skema lama (tidak lagi digunakan di UI baru). */
+  jenis_bus_id?: string;
 }
 
 export interface Rute extends BaseEntity {
@@ -58,9 +61,11 @@ export interface Rute extends BaseEntity {
 
 export interface Renop extends BaseEntity {
   rute_id: string;
-  tipe_bus_id?: string;
-  jenis_bus_id: string;
+  tipe_bus_id: string;
+  operator_id: string;
   jumlah: number;
+  /** Kolom warisan dari skema lama (tidak lagi digunakan di UI baru). */
+  jenis_bus_id?: string;
 }
 
 export interface Media extends BaseEntity {
@@ -71,9 +76,11 @@ export interface Media extends BaseEntity {
 
 export interface MatriksMedia extends BaseEntity {
   tipe_bus_id: string;
-  jenis_bus_id: string; // kosong berarti default per tipe bus
+  operator_id: string; // kosong berarti default per tipe bus
   media_id: string;
   tersedia: boolean;
+  /** Kolom warisan dari skema lama (tidak lagi digunakan di UI baru). */
+  jenis_bus_id?: string;
 }
 
 export interface Agency extends BaseEntity {
@@ -150,6 +157,8 @@ export interface BarisOrder extends BaseEntity {
   brand: string;
   rute_id: string;
   tipe_bus_id: string;
+  operator_id?: string;
+  /** Kolom warisan dari skema lama (tidak lagi digunakan di UI baru). */
   jenis_bus_id?: string;
   media_ids: string[];
   jumlah_unit: number;

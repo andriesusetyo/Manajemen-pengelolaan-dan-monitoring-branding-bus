@@ -35,9 +35,14 @@ let demoState: DemoState | null = null;
 let demoSessions = new Map<string, { userId: string; expiresAt: number }>();
 
 const REFERENCE_MAP: Record<string, Array<{ table: MasterEntityName | 'orders' | 'barisOrders' | 'unitMedia'; field: string }>> = {
-  Operator: [{ table: 'JenisBus', field: 'operator_id' }],
+  Operator: [
+    { table: 'Armada', field: 'operator_id' },
+    { table: 'Renop', field: 'operator_id' },
+    { table: 'MatriksMedia', field: 'operator_id' },
+    { table: 'barisOrders', field: 'operator_id' },
+  ],
   TipeBus: [
-    { table: 'JenisBus', field: 'tipe_bus_id' },
+    { table: 'Armada', field: 'tipe_bus_id' },
     { table: 'Renop', field: 'tipe_bus_id' },
     { table: 'MatriksMedia', field: 'tipe_bus_id' },
     { table: 'barisOrders', field: 'tipe_bus_id' },
@@ -387,8 +392,8 @@ export async function demoDispatch<T>(
     for (const ln of lines) {
       const brand = String(ln.brand || '').trim();
       const ruteId = String(ln.rute_id || '');
-      let tipeBusId = String(ln.tipe_bus_id || '').trim();
-      const jenisBusId = String(ln.jenis_bus_id || '').trim();
+      const tipeBusId = String(ln.tipe_bus_id || '').trim();
+      const operatorId = String(ln.operator_id || '').trim();
       const mediaIds = Array.isArray(ln.media_ids) ? (ln.media_ids as string[]) : [];
       const jumlahUnit = Math.max(1, Number(ln.jumlah_unit || 1));
       const tanggalAwal = String(ln.tanggal_awal || '');
@@ -401,20 +406,8 @@ export async function demoDispatch<T>(
           : Math.max(1, Number(targetRaw));
       const selectedArmadaIds = Array.isArray(ln.armada_ids) ? (ln.armada_ids as string[]) : [];
 
-      if (jenisBusId) {
-        const matchedJb = state.master.JenisBus.find((j) => j.id === jenisBusId);
-        if (!matchedJb) {
-          return { ok: false, data: null, error: 'Jenis bus tidak ditemukan pada baris order.' };
-        }
-        if (!tipeBusId) {
-          tipeBusId = matchedJb.tipe_bus_id;
-        } else if (tipeBusId !== matchedJb.tipe_bus_id) {
-          return { ok: false, data: null, error: 'Jenis bus tidak sesuai dengan tipe bus yang dipilih.' };
-        }
-      }
-
-      if (!brand || !ruteId || !tipeBusId || mediaIds.length === 0 || !tanggalAwal || !tanggalAkhir) {
-        return { ok: false, data: null, error: 'Semua kolom wajib pada baris order harus dilengkapi.' };
+      if (!brand || !ruteId || !tipeBusId || !operatorId || mediaIds.length === 0 || !tanggalAwal || !tanggalAkhir) {
+        return { ok: false, data: null, error: 'Semua kolom wajib pada baris order (termasuk Tipe Bus & Operator) harus dilengkapi.' };
       }
 
       const bo: BarisOrder = {
@@ -427,7 +420,8 @@ export async function demoDispatch<T>(
         brand,
         rute_id: ruteId,
         tipe_bus_id: tipeBusId,
-        jenis_bus_id: jenisBusId,
+        operator_id: operatorId,
+        jenis_bus_id: '',
         media_ids: mediaIds,
         jumlah_unit: jumlahUnit,
         tanggal_awal: tanggalAwal,
@@ -1274,8 +1268,10 @@ export async function demoDispatch<T>(
     if (entity === 'Armada') {
       item.nomor_body = String(item.nomor_body || '').trim();
       item.nomor_body_norm = normalizeNomorBody(String(item.nomor_body));
-      if (!item.nomor_body_norm || !item.jenis_bus_id) {
-        return { ok: false, data: null, error: 'Nomor body dan Jenis Bus wajib diisi.' };
+      item.tipe_bus_id = String(item.tipe_bus_id || '').trim();
+      item.operator_id = String(item.operator_id || '').trim();
+      if (!item.nomor_body_norm || !item.tipe_bus_id || !item.operator_id) {
+        return { ok: false, data: null, error: 'No Body, Tipe Bus, dan Operator wajib diisi.' };
       }
       if (list.some((r) => r.id !== item.id && r.nomor_body_norm === item.nomor_body_norm)) {
         return { ok: false, data: null, error: `Nomor body ${item.nomor_body} sudah terdaftar.` };
@@ -1290,19 +1286,11 @@ export async function demoDispatch<T>(
       }
     } else if (entity === 'Renop') {
       item.jumlah = Number(item.jumlah || 0);
-      item.jenis_bus_id = String(item.jenis_bus_id || '');
-      let tipeBusId = String(item.tipe_bus_id || '');
-      if (item.jenis_bus_id) {
-        const jb = state.master.JenisBus.find((j) => j.id === item.jenis_bus_id);
-        if (!jb) return { ok: false, data: null, error: 'Jenis Bus tidak ditemukan.' };
-        if (!tipeBusId) tipeBusId = jb.tipe_bus_id;
-        else if (jb.tipe_bus_id !== tipeBusId) {
-          return { ok: false, data: null, error: 'Jenis Bus tidak sesuai dengan Tipe Bus yang dipilih.' };
-        }
-      }
-      item.tipe_bus_id = tipeBusId;
-      if (!item.rute_id || !item.tipe_bus_id || isNaN(item.jumlah as number) || (item.jumlah as number) < 0) {
-        return { ok: false, data: null, error: 'Rute, Tipe Bus, dan jumlah valid wajib diisi.' };
+      item.rute_id = String(item.rute_id || '').trim();
+      item.tipe_bus_id = String(item.tipe_bus_id || '').trim();
+      item.operator_id = String(item.operator_id || '').trim();
+      if (!item.rute_id || !item.tipe_bus_id || !item.operator_id || isNaN(item.jumlah as number) || (item.jumlah as number) < 0) {
+        return { ok: false, data: null, error: 'Rute, Tipe Bus, Operator, dan jumlah valid wajib diisi.' };
       }
     }
 
@@ -1368,11 +1356,12 @@ export async function demoDispatch<T>(
   }
 
   if (action === 'saveMatriksMediaBatch') {
-    const entries = (payload.entries as Array<{ tipe_bus_id: string; jenis_bus_id: string; media_id: string; tersedia: boolean }>) || [];
+    const entries = (payload.entries as Array<{ tipe_bus_id: string; operator_id: string; media_id: string; tersedia: boolean }>) || [];
     const now = new Date().toISOString();
     for (const e of entries) {
+      const opKey = String(e.operator_id || '').trim();
       const found = state.master.MatriksMedia.find(
-        (m) => m.tipe_bus_id === e.tipe_bus_id && (m.jenis_bus_id || '') === (e.jenis_bus_id || '') && m.media_id === e.media_id
+        (m) => m.tipe_bus_id === e.tipe_bus_id && String(m.operator_id || '') === opKey && m.media_id === e.media_id
       );
       if (found) {
         found.tersedia = Boolean(e.tersedia);
@@ -1386,7 +1375,8 @@ export async function demoDispatch<T>(
           created_by: user.username,
           aktif: true,
           tipe_bus_id: e.tipe_bus_id,
-          jenis_bus_id: e.jenis_bus_id || '',
+          operator_id: opKey,
+          jenis_bus_id: '',
           media_id: e.media_id,
           tersedia: Boolean(e.tersedia),
         });
@@ -1403,14 +1393,13 @@ export async function demoDispatch<T>(
     const now = new Date().toISOString();
 
     if (entity === 'Renop' && replaceAll) {
-      const jenisToTipe = new Map(state.master.JenisBus.map((j) => [j.id, j.tipe_bus_id]));
       let skippedRenop = 0;
       const newRenop = [] as typeof state.master.Renop;
       for (const r of rows) {
         const ruteId = String(r.rute_id || '').trim();
-        const jenisId = String(r.jenis_bus_id || '').trim();
-        const tipeId = String(r.tipe_bus_id || (jenisId ? jenisToTipe.get(jenisId) || '' : '')).trim();
-        if (!ruteId || !tipeId) {
+        const tipeId = String(r.tipe_bus_id || '').trim();
+        const operatorId = String(r.operator_id || '').trim();
+        if (!ruteId || !tipeId || !operatorId) {
           skippedRenop++;
           continue;
         }
@@ -1422,7 +1411,8 @@ export async function demoDispatch<T>(
           aktif: true,
           rute_id: ruteId,
           tipe_bus_id: tipeId,
-          jenis_bus_id: jenisId,
+          operator_id: operatorId,
+          jenis_bus_id: '',
           jumlah: Number(r.jumlah || 0),
         });
       }
@@ -1525,7 +1515,7 @@ export async function demoDispatch<T>(
     const now = new Date().toISOString();
     const changed: Record<string, boolean> = {};
     const createdMasterCount: Record<string, number> = {
-      Agency: 0, Sales: 0, Rute: 0, TipeBus: 0, JenisBus: 0, Armada: 0, Media: 0,
+      Agency: 0, Sales: 0, Rute: 0, TipeBus: 0, Operator: 0, Armada: 0, Media: 0,
     };
     const prefix = state.setelan.find((s) => s.kunci === 'prefix_order')?.nilai || 'BRD';
     let createdOrders = 0;
@@ -1599,16 +1589,19 @@ export async function demoDispatch<T>(
       return found;
     };
 
-    const findOrCreateJenis = (labelJenis: string, tipeBusId: string) => {
-      const clean = labelJenis.trim();
-      let found = clean ? state.master.JenisBus.find((j) => j.label.trim().toLowerCase() === clean.toLowerCase()) : undefined;
-      if (!found) found = state.master.JenisBus.find((j) => j.tipe_bus_id === tipeBusId && j.aktif);
-      if (found) return found;
+    const findOrCreateOperator = (namaOp: string) => {
+      const clean = namaOp.trim();
+      if (!clean) return null;
+      let found = state.master.Operator.find((o) => o.nama.trim().toLowerCase() === clean.toLowerCase());
+      if (found) {
+        if (!found.aktif) { found.aktif = true; found.updated_at = now; changed.Operator = true; }
+        return found;
+      }
       if (!autoCreateMaster) return null;
-      found = { id: generateId(), created_at: now, updated_at: now, created_by: user.username, aktif: true, label: clean || `JENIS-${tipeBusId.slice(0, 6)}`, tipe_bus_id: tipeBusId, operator_id: state.master.Operator[0]?.id || '' };
-      state.master.JenisBus.push(found);
-      changed.JenisBus = true;
-      createdMasterCount.JenisBus++;
+      found = { id: generateId(), created_at: now, updated_at: now, created_by: user.username, aktif: true, nama: clean };
+      state.master.Operator.push(found);
+      changed.Operator = true;
+      createdMasterCount.Operator++;
       return found;
     };
 
@@ -1628,19 +1621,19 @@ export async function demoDispatch<T>(
       return found;
     };
 
-    const findOrCreateArmada = (nomorBody: string, jenisLabel: string, tipeBusId: string) => {
+    const findOrCreateArmada = (nomorBody: string, tipeBusId: string, operatorId: string) => {
       const clean = nomorBody.trim();
       const norm = normalizeNomorBody(clean);
       if (!norm) return null;
       let found = state.master.Armada.find((a) => a.nomor_body_norm === norm);
       if (found) {
         if (!found.aktif) { found.aktif = true; found.updated_at = now; changed.Armada = true; }
+        if (!found.tipe_bus_id && tipeBusId) { found.tipe_bus_id = tipeBusId; changed.Armada = true; }
+        if (!found.operator_id && operatorId) { found.operator_id = operatorId; changed.Armada = true; }
         return found;
       }
-      if (!autoCreateMaster) return null;
-      const jb = findOrCreateJenis(jenisLabel, tipeBusId);
-      if (!jb) return null;
-      found = { id: generateId(), created_at: now, updated_at: now, created_by: user.username, aktif: true, nomor_body: clean, nomor_body_norm: norm, jenis_bus_id: jb.id };
+      if (!autoCreateMaster || !tipeBusId || !operatorId) return null;
+      found = { id: generateId(), created_at: now, updated_at: now, created_by: user.username, aktif: true, nomor_body: clean, nomor_body_norm: norm, tipe_bus_id: tipeBusId, operator_id: operatorId, jenis_bus_id: '' };
       state.master.Armada.push(found);
       changed.Armada = true;
       createdMasterCount.Armada++;
@@ -1650,7 +1643,7 @@ export async function demoDispatch<T>(
     const orderByNo = new Map(state.orders.map((o) => [o.no_order.trim().toUpperCase(), o]));
     const barisByKey = new Map(
       state.barisOrders.map((b) => [
-        `${b.order_id}|${b.brand.trim().toLowerCase()}|${b.rute_id}|${b.tipe_bus_id}|${String(b.jenis_bus_id || '').trim()}|${b.tanggal_awal.slice(0, 10)}|${b.tanggal_akhir.slice(0, 10)}`,
+        `${b.order_id}|${b.brand.trim().toLowerCase()}|${b.rute_id}|${b.tipe_bus_id}|${String(b.operator_id || '').trim()}|${b.tanggal_awal.slice(0, 10)}|${b.tanggal_akhir.slice(0, 10)}`,
         b,
       ])
     );
@@ -1668,7 +1661,7 @@ export async function demoDispatch<T>(
       const salesTelp = String(r.sales_telepon || '').trim();
       const kodeRute = String(r.rute || '').trim().toUpperCase();
       const tipeNama = String(r.tipe_bus || '').trim();
-      const jenisLabel = String(r.jenis_bus || '').trim();
+      const operatorNama = String(r.operator || '').trim();
       const nomorBody = String(r.nomor_body || '').trim();
       const mediaRaw = String(r.media || '').trim();
       const katMedia = String(r.kategori_media || '').trim();
@@ -1678,7 +1671,7 @@ export async function demoDispatch<T>(
       const polaHari: 'HARI_KERJA' | 'SETIAP_HARI' = String(r.pola_hari || '').toUpperCase().includes('KERJA') ? 'HARI_KERJA' : 'SETIAP_HARI';
       const catatan = String(r.catatan || '').trim();
 
-      if (!brand || !agencyNama || !kodeRute || (!tipeNama && !jenisLabel) || !mediaRaw || !nomorBody || !tglAwal || !tglAkhir) {
+      if (!brand || !agencyNama || !kodeRute || !tipeNama || !mediaRaw || !nomorBody || !tglAwal || !tglAkhir) {
         skipped++;
         continue;
       }
@@ -1686,19 +1679,14 @@ export async function demoDispatch<T>(
       const ag = findOrCreateAgency(agencyNama);
       const sl = salesNama ? findOrCreateSales(salesNama, salesNik, salesTelp) : null;
       const rt = findOrCreateRute(kodeRute, String(r.nama_rute || kodeRute));
-      const existingJenis = jenisLabel
-        ? state.master.JenisBus.find((j) => j.label.trim().toLowerCase() === jenisLabel.toLowerCase())
-        : undefined;
-      const tp = tipeNama
-        ? findOrCreateTipe(tipeNama)
-        : (existingJenis ? state.master.TipeBus.find((t) => t.id === existingJenis.tipe_bus_id) || null : null);
-      if (!ag || !rt || !tp) { skipped++; continue; }
-      if (existingJenis && existingJenis.tipe_bus_id !== tp.id) { skipped++; continue; }
+      const tp = findOrCreateTipe(tipeNama);
+      const existingArm = state.master.Armada.find((a) => a.nomor_body_norm === normalizeNomorBody(nomorBody));
+      const op = operatorNama
+        ? findOrCreateOperator(operatorNama)
+        : (existingArm?.operator_id ? state.master.Operator.find((o) => o.id === existingArm.operator_id) || null : null);
+      if (!ag || !rt || !tp || !op) { skipped++; continue; }
 
-      const resolvedJenis = jenisLabel ? (existingJenis || findOrCreateJenis(jenisLabel, tp.id)) : null;
-      const resolvedJenisId = resolvedJenis?.id || '';
-
-      const arm = findOrCreateArmada(nomorBody, jenisLabel, tp.id);
+      const arm = findOrCreateArmada(nomorBody, tp.id, op.id);
       if (!arm) { skipped++; continue; }
 
       const mediaIds: string[] = [];
@@ -1735,7 +1723,7 @@ export async function demoDispatch<T>(
         createdOrders++;
       }
 
-      const bKey = `${orderRec.id}|${brand.toLowerCase()}|${rt.id}|${tp.id}|${resolvedJenisId}|${tglAwal}|${tglAkhir}`;
+      const bKey = `${orderRec.id}|${brand.toLowerCase()}|${rt.id}|${tp.id}|${op.id}|${tglAwal}|${tglAkhir}`;
       let boRec = barisByKey.get(bKey);
       if (!boRec) {
         boRec = {
@@ -1748,7 +1736,8 @@ export async function demoDispatch<T>(
           brand,
           rute_id: rt.id,
           tipe_bus_id: tp.id,
-          jenis_bus_id: resolvedJenisId,
+          operator_id: op.id,
+          jenis_bus_id: '',
           media_ids: [...mediaIds],
           jumlah_unit: 0,
           tanggal_awal: tglAwal,
@@ -2591,7 +2580,11 @@ export async function demoDispatch<T>(
 
   if (action === 'extendUnitMedia') {
     const unitMediaId = String(payload.unit_media_id || '');
-    const tambahan = Math.max(1, Number(payload.tambahan || 0));
+    const tambahanRaw = Number(payload.tambahan);
+    if (!Number.isInteger(tambahanRaw) || tambahanRaw < 1) {
+      return { ok: false, data: null, error: 'Tambahan hari perpanjangan harus berupa angka bulat minimal 1.' };
+    }
+    const tambahan = tambahanRaw;
     const alasanId = String(payload.alasan_id || '');
     const catatan = String(payload.catatan || '').trim();
     if (!alasanId) return { ok: false, data: null, error: 'Alasan perpanjangan (PERPANJANG) wajib dipilih.' };
@@ -2634,7 +2627,7 @@ export async function demoDispatch<T>(
     if (!alasanId) return { ok: false, data: null, error: 'Alasan penghentian (STOP) wajib dipilih.' };
     const um = state.unitMedia.find((u) => u.id === unitMediaId && u.aktif);
     if (!um) return { ok: false, data: null, error: 'UnitMedia tidak ditemukan.' };
-    if (['DILEPAS', 'DIGANTI', 'DIBATALKAN'].includes(um.status)) {
+    if (['DILEPAS', 'DIGANTI', 'DIBATALKAN', 'DIJADWALKAN_LEPAS'].includes(um.status)) {
       return { ok: false, data: null, error: `UnitMedia berstatus ${um.status} tidak dapat dihentikan.` };
     }
     const now = new Date().toISOString();
@@ -2678,6 +2671,14 @@ export async function demoDispatch<T>(
       return { ok: false, data: null, error: 'Pilih nomor body pengganti yang berbeda.' };
     }
 
+    const bo = state.barisOrders.find((b) => b.id === umLama.baris_order_id && b.aktif);
+    if (!bo) return { ok: false, data: null, error: 'Baris order induk tidak ditemukan.' };
+    const ord = state.orders.find((o) => o.id === bo.order_id && o.aktif);
+    if (!ord) return { ok: false, data: null, error: 'Order kontrak induk tidak ditemukan.' };
+    if (!isOrderOpenStatus(ord.status)) {
+      return { ok: false, data: null, error: `Tidak dapat mengganti bus karena order kontrak sudah berstatus ${ord.status}.` };
+    }
+
     const mediaRow = state.master.Media.find((m) => m.id === umLama.media_id);
     if (mediaRow?.eksklusif) {
       const occupiedStatuses = ['DIJADWALKAN_PASANG', 'MENUNGGU_PERSETUJUAN', 'AKTIF', 'MENUNGGU_KEPUTUSAN', 'MENUNGGU_PELEPASAN', 'DIJADWALKAN_LEPAS'];
@@ -2697,8 +2698,7 @@ export async function demoDispatch<T>(
     const verifiedCount = state.tayangHarian.filter(
       (t) => t.aktif && t.unit_media_id === umLama.id && t.status === 'TERVERIFIKASI'
     ).length;
-    const bo = state.barisOrders.find((b) => b.id === umLama.baris_order_id);
-    const targetAwal = umLama.target_tayang || bo?.target_tayang || null;
+    const targetAwal = umLama.target_tayang || bo.target_tayang || null;
     const sisa = targetAwal ? Math.max(1, targetAwal - verifiedCount) : 0;
 
     umLama.status = 'DIGANTI';
@@ -2861,7 +2861,8 @@ export async function demoDispatch<T>(
       brand: brandBaru,
       rute_id: boLama.rute_id,
       tipe_bus_id: boLama.tipe_bus_id,
-      jenis_bus_id: boLama.jenis_bus_id || '',
+      operator_id: boLama.operator_id || '',
+      jenis_bus_id: '',
       media_ids: [umLama.media_id],
       jumlah_unit: 1,
       tanggal_awal: boLama.tanggal_awal,

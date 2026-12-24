@@ -103,7 +103,6 @@ export function buildReportTable(
   const orderMap = new Map(orders.map((o) => [o.id, o]));
   const boMap = new Map(barisOrders.map((b) => [b.id, b]));
   const armadaMap = new Map(master.Armada.map((a) => [a.id, a]));
-  const jbMap = new Map(master.JenisBus.map((j) => [j.id, j]));
   const opMap = new Map(master.Operator.map((o) => [o.id, o.nama]));
   const ruteMap = new Map(master.Rute.map((r) => [r.id, r]));
   const mediaMap = new Map(master.Media.map((m) => [m.id, m.nama]));
@@ -161,8 +160,8 @@ export function buildReportTable(
         if (filter.orderId && bo?.order_id !== filter.orderId) return false;
         if (filter.operatorId) {
           const bus = um ? armadaMap.get(um.armada_id) : undefined;
-          const jb = bus ? jbMap.get(bus.jenis_bus_id) : undefined;
-          if (jb?.operator_id !== filter.operatorId) return false;
+          const opId = bus?.operator_id || bo?.operator_id || '';
+          if (opId !== filter.operatorId) return false;
         }
         return true;
       })
@@ -220,8 +219,8 @@ export function buildReportTable(
         if (filter.orderId && bo?.order_id !== filter.orderId) return false;
         if (filter.operatorId) {
           const bus = um ? armadaMap.get(um.armada_id) : undefined;
-          const jb = bus ? jbMap.get(bus.jenis_bus_id) : undefined;
-          if (jb?.operator_id !== filter.operatorId) return false;
+          const opId = bus?.operator_id || bo?.operator_id || '';
+          if (opId !== filter.operatorId) return false;
         }
         return true;
       })
@@ -230,8 +229,8 @@ export function buildReportTable(
         const bo = um ? boMap.get(um.baris_order_id) : undefined;
         const ord = bo ? orderMap.get(bo.order_id) : undefined;
         const bus = um ? armadaMap.get(um.armada_id) : undefined;
-        const jb = bus ? jbMap.get(bus.jenis_bus_id) : undefined;
-        const op = jb ? opMap.get(jb.operator_id) || '-' : '-';
+        const opId = bus?.operator_id || bo?.operator_id || '';
+        const op = opId ? opMap.get(opId) || '-' : '-';
         return [
           ord?.no_order || '-',
           bo?.brand || '-',
@@ -333,8 +332,8 @@ export function buildReportTable(
         if (filter.orderId && bo?.order_id !== filter.orderId) return false;
         if (filter.operatorId) {
           const bus = um ? armadaMap.get(um.armada_id) : undefined;
-          const jb = bus ? jbMap.get(bus.jenis_bus_id) : undefined;
-          if (jb?.operator_id !== filter.operatorId) return false;
+          const opId = bus?.operator_id || bo?.operator_id || '';
+          if (opId !== filter.operatorId) return false;
         }
         return true;
       })
@@ -343,11 +342,11 @@ export function buildReportTable(
         const um = umMap.get(t.unit_media_id);
         const bo = um ? boMap.get(um.baris_order_id) : undefined;
         const bus = um ? armadaMap.get(um.armada_id) : undefined;
-        const jb = bus ? jbMap.get(bus.jenis_bus_id) : undefined;
+        const opId = bus?.operator_id || bo?.operator_id || '';
         return [
           t.tanggal,
           bus?.nomor_body || '-',
-          jb ? opMap.get(jb.operator_id) || '-' : '-',
+          opId ? opMap.get(opId) || '-' : '-',
           bo?.brand || '-',
           formatAnomaliText(t.anomali, t.rute_lain),
           t.rute_lain || '-',
@@ -373,7 +372,7 @@ export function buildReportTable(
   );
   const rows = ops.map((op) => {
     const busIds = new Set(
-      master.Armada.filter((a) => jbMap.get(a.jenis_bus_id)?.operator_id === op.id).map((a) => a.id)
+      master.Armada.filter((a) => a.operator_id === op.id).map((a) => a.id)
     );
     const gagalCount = kunjunganGagal.filter((kg) => {
       if (!kg.aktif || !inDateRange(kg.tanggal)) return false;

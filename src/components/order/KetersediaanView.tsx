@@ -32,53 +32,30 @@ export const KetersediaanView: React.FC<KetersediaanViewProps> = ({
     [master.Rute]
   );
   const activeTipe = useMemo(() => master.TipeBus.filter((t) => t.aktif), [master.TipeBus]);
-  const activeJenis = useMemo(
+  const activeOperator = useMemo(
     () =>
-      master.JenisBus.filter((j) => j.aktif).sort((a, b) =>
-        String(a.label ?? '').localeCompare(String(b.label ?? ''), 'id', { numeric: true })
+      master.Operator.filter((o) => o.aktif).sort((a, b) =>
+        String(a.nama ?? '').localeCompare(String(b.nama ?? ''), 'id', { numeric: true })
       ),
-    [master.JenisBus]
+    [master.Operator]
   );
   const activeMedia = useMemo(() => master.Media.filter((m) => m.aktif), [master.Media]);
 
   const [ruteFilter, setRuteFilter] = useState('');
   const [tipeFilter, setTipeFilter] = useState('');
-  const [jenisFilter, setJenisFilter] = useState('');
+  const [operatorFilter, setOperatorFilter] = useState('');
   const [query, setQuery] = useState('');
 
   const tipeMap = useMemo(() => new Map(master.TipeBus.map((t) => [t.id, t])), [master.TipeBus]);
-  const jenisOptions = useMemo(() => {
-    if (!tipeFilter) return activeJenis;
-    return activeJenis.filter((j) => j.tipe_bus_id === tipeFilter);
-  }, [activeJenis, tipeFilter]);
-
-  const handleTipeChange = (nextTipeId: string) => {
-    setTipeFilter(nextTipeId);
-    if (nextTipeId && jenisFilter) {
-      const match = activeJenis.find((j) => j.id === jenisFilter);
-      if (!match || match.tipe_bus_id !== nextTipeId) {
-        setJenisFilter('');
-      }
-    }
-  };
-
-  const handleJenisChange = (nextJenisId: string) => {
-    setJenisFilter(nextJenisId);
-    if (nextJenisId) {
-      const match = activeJenis.find((j) => j.id === nextJenisId);
-      if (match && match.tipe_bus_id && tipeFilter !== match.tipe_bus_id) {
-        setTipeFilter(match.tipe_bus_id);
-      }
-    }
-  };
+  const opMap = useMemo(() => new Map(master.Operator.map((o) => [o.id, o])), [master.Operator]);
 
   // Panel inspeksi nomor body
   const [inspectCell, setInspectCell] = useState<{
     ruteKode: string;
     tipeId: string;
     tipeNama: string;
-    jenisId: string;
-    jenisLabel: string;
+    operatorId: string;
+    operatorNama: string;
     mediaId: string;
     mediaNama: string;
   } | null>(null);
@@ -87,31 +64,29 @@ export const KetersediaanView: React.FC<KetersediaanViewProps> = ({
   const rows = useMemo(() => {
     const q = query.trim().toLowerCase();
     const ruteMap = new Map(master.Rute.map((r) => [r.id, r]));
-    const jenisMap = new Map(master.JenisBus.map((j) => [j.id, j]));
-    const armadaJenisMap = new Map(master.Armada.map((a) => [a.id, String(a.jenis_bus_id ?? '').trim()]));
+    const armadaOpMap = new Map(master.Armada.map((a) => [a.id, String(a.operator_id ?? '').trim()]));
     const boMap = new Map(barisOrders.filter((b) => b.aktif).map((b) => [b.id, b]));
 
-    const comboSet = new Map<string, { ruteId: string; tipeId: string; jenisId: string; renopJumlah: number }>();
-    const defaultRenopRows: Array<{ ruteId: string; tipeId: string; jumlah: number }> = [];
+    const comboSet = new Map<string, { ruteId: string; tipeId: string; operatorId: string; renopJumlah: number }>();
+    const blankOpRenopRows: Array<{ ruteId: string; tipeId: string; jumlah: number }> = [];
 
     for (const rn of master.Renop) {
       if (!rn.aktif) continue;
       const ruteId = String(rn.rute_id ?? '').trim();
-      const jenisId = String(rn.jenis_bus_id ?? '').trim();
-      const jb = jenisId ? jenisMap.get(jenisId) : undefined;
-      const tipeId = String(rn.tipe_bus_id ?? '').trim() || jb?.tipe_bus_id || '';
+      const tipeId = String(rn.tipe_bus_id ?? '').trim();
+      const operatorId = String(rn.operator_id ?? '').trim();
       if (!ruteId || !tipeId) continue;
-      if (!jenisId) {
-        defaultRenopRows.push({ ruteId, tipeId, jumlah: Number(rn.jumlah || 0) });
+      if (!operatorId) {
+        blankOpRenopRows.push({ ruteId, tipeId, jumlah: Number(rn.jumlah || 0) });
       }
-      const key = `${ruteId}|${tipeId}|${jenisId}`;
+      const key = `${ruteId}|${tipeId}|${operatorId}`;
       const existing = comboSet.get(key);
       if (existing) existing.renopJumlah += Number(rn.jumlah || 0);
-      else comboSet.set(key, { ruteId, tipeId, jenisId, renopJumlah: Number(rn.jumlah || 0) });
+      else comboSet.set(key, { ruteId, tipeId, operatorId, renopJumlah: Number(rn.jumlah || 0) });
     }
 
     const unitById = new Map(unitMedia.map((u) => [u.id, u]));
-    const defaultOccupiedCount = new Map<string, number>();
+    const blankOpOccupiedCount = new Map<string, number>();
     for (const um of unitMedia) {
       if (!um.aktif || !OCCUPIED_UNIT_STATUSES.has(um.status)) continue;
       if (isPairedTransitionChild(um, unitById)) continue;
@@ -120,22 +95,22 @@ export const KetersediaanView: React.FC<KetersediaanViewProps> = ({
       const ruteId = String(bo.rute_id ?? '').trim();
       const tipeId = String(bo.tipe_bus_id ?? '').trim();
       if (!ruteId || !tipeId) continue;
-      const jenisId = armadaJenisMap.get(um.armada_id) || String(bo.jenis_bus_id ?? '').trim();
-      if (!jenisId) {
+      const operatorId = armadaOpMap.get(um.armada_id) || String(bo.operator_id ?? '').trim();
+      if (!operatorId) {
         const dk = `${ruteId}|${tipeId}|${um.media_id}`;
-        defaultOccupiedCount.set(dk, (defaultOccupiedCount.get(dk) || 0) + 1);
+        blankOpOccupiedCount.set(dk, (blankOpOccupiedCount.get(dk) || 0) + 1);
       }
-      const key = `${ruteId}|${tipeId}|${jenisId}`;
+      const key = `${ruteId}|${tipeId}|${operatorId}`;
       if (!comboSet.has(key)) {
-        comboSet.set(key, { ruteId, tipeId, jenisId, renopJumlah: 0 });
+        comboSet.set(key, { ruteId, tipeId, operatorId, renopJumlah: 0 });
       }
     }
 
-    // Jika filter rute + tipe + jenis dipilih lengkap namun belum ada Renop/unit, tetap tampilkan agar ada umpan balik jelas.
-    if (ruteFilter && tipeFilter && jenisFilter) {
-      const fk = `${ruteFilter}|${tipeFilter}|${jenisFilter}`;
+    // Jika filter rute + tipe + operator dipilih lengkap namun belum ada Renop/unit, tetap tampilkan agar ada umpan balik jelas.
+    if (ruteFilter && tipeFilter && operatorFilter) {
+      const fk = `${ruteFilter}|${tipeFilter}|${operatorFilter}`;
       if (!comboSet.has(fk)) {
-        comboSet.set(fk, { ruteId: ruteFilter, tipeId: tipeFilter, jenisId: jenisFilter, renopJumlah: 0 });
+        comboSet.set(fk, { ruteId: ruteFilter, tipeId: tipeFilter, operatorId: operatorFilter, renopJumlah: 0 });
       }
     }
 
@@ -146,8 +121,8 @@ export const KetersediaanView: React.FC<KetersediaanViewProps> = ({
       ruteNama: string;
       tipeId: string;
       tipeNama: string;
-      jenisId: string;
-      jenisLabel: string;
+      operatorId: string;
+      operatorNama: string;
       renopJumlah: number;
       mediaStats: Array<{
         mediaId: string;
@@ -158,37 +133,37 @@ export const KetersediaanView: React.FC<KetersediaanViewProps> = ({
       }>;
     }> = [];
 
-    comboSet.forEach(({ ruteId, tipeId, jenisId, renopJumlah }, key) => {
+    comboSet.forEach(({ ruteId, tipeId, operatorId, renopJumlah }, key) => {
       if (ruteFilter && ruteId !== ruteFilter) return;
       if (tipeFilter && tipeId !== tipeFilter) return;
-      if (jenisFilter && jenisId !== jenisFilter) return;
+      if (operatorFilter && operatorId !== operatorFilter) return;
 
       const rt = ruteMap.get(ruteId);
       const tp = tipeMap.get(tipeId);
       if (!rt || !tp) return;
-      const jb = jenisId ? jenisMap.get(jenisId) : undefined;
-      const jenisLabel = jb?.label || (jenisId ? jenisId : 'Default Tipe');
+      const op = operatorId ? opMap.get(operatorId) : undefined;
+      const operatorNama = op?.nama || (operatorId ? operatorId : 'Tanpa Operator (Lama)');
 
       if (
         q &&
         !String(rt.kode_rute ?? '').toLowerCase().includes(q) &&
         !String(rt.nama_rute ?? '').toLowerCase().includes(q) &&
         !String(tp.nama ?? '').toLowerCase().includes(q) &&
-        !String(jenisLabel).toLowerCase().includes(q)
+        !String(operatorNama).toLowerCase().includes(q)
       ) {
         return;
       }
 
       const mediaStats = activeMedia.map((md) => {
-        if (jenisId) {
+        if (operatorId) {
           return {
             mediaId: md.id,
             mediaNama: md.nama,
-            ...calcAvailability(master, barisOrders, unitMedia, ruteId, tipeId, md.id, jenisId),
+            ...calcAvailability(master, barisOrders, unitMedia, ruteId, tipeId, md.id, operatorId),
           };
         }
-        // Bucket terpisah untuk Renop lama / unit tanpa jenis_bus_id agar tidak terhitung ganda
-        const totalRenop = defaultRenopRows
+        // Bucket terpisah untuk data lama tanpa operator_id agar tidak terhitung ganda
+        const totalRenop = blankOpRenopRows
           .filter(
             (dr) =>
               dr.ruteId === ruteId &&
@@ -196,7 +171,7 @@ export const KetersediaanView: React.FC<KetersediaanViewProps> = ({
               isMediaSupported(master, tipeId, '', md.id)
           )
           .reduce((sum, dr) => sum + dr.jumlah, 0);
-        const terisi = defaultOccupiedCount.get(`${ruteId}|${tipeId}|${md.id}`) || 0;
+        const terisi = blankOpOccupiedCount.get(`${ruteId}|${tipeId}|${md.id}`) || 0;
         return {
           mediaId: md.id,
           mediaNama: md.nama,
@@ -207,7 +182,7 @@ export const KetersediaanView: React.FC<KetersediaanViewProps> = ({
       });
 
       const hasAnyActivity = mediaStats.some((s) => s.totalRenop > 0 || s.terisi > 0);
-      if (!hasAnyActivity && !ruteFilter && !tipeFilter && !jenisFilter) return;
+      if (!hasAnyActivity && !ruteFilter && !tipeFilter && !operatorFilter) return;
 
       out.push({
         key,
@@ -216,8 +191,8 @@ export const KetersediaanView: React.FC<KetersediaanViewProps> = ({
         ruteNama: rt.nama_rute,
         tipeId,
         tipeNama: tp.nama,
-        jenisId,
-        jenisLabel,
+        operatorId,
+        operatorNama,
         renopJumlah,
         mediaStats,
       });
@@ -228,11 +203,11 @@ export const KetersediaanView: React.FC<KetersediaanViewProps> = ({
       if (rCmp !== 0) return rCmp;
       const tCmp = a.tipeNama.localeCompare(b.tipeNama, 'id', { numeric: true });
       if (tCmp !== 0) return tCmp;
-      return a.jenisLabel.localeCompare(b.jenisLabel, 'id', { numeric: true });
+      return a.operatorNama.localeCompare(b.operatorNama, 'id', { numeric: true });
     });
 
     return out;
-  }, [activeMedia, ruteFilter, tipeFilter, jenisFilter, query, master, barisOrders, unitMedia, tipeMap]);
+  }, [activeMedia, ruteFilter, tipeFilter, operatorFilter, query, master, barisOrders, unitMedia, tipeMap, opMap]);
 
   return (
     <div className="space-y-6">
@@ -244,7 +219,7 @@ export const KetersediaanView: React.FC<KetersediaanViewProps> = ({
               type="search"
               value={query}
               onChange={(e) => setQuery(e.target.value)}
-              placeholder="Cari rute, tipe, atau jenis bus..."
+              placeholder="Cari rute, tipe bus, atau operator..."
               className="w-full rounded-lg border border-slate-300 bg-white pl-9 pr-3 py-2 text-sm min-h-[42px]"
             />
           </div>
@@ -263,7 +238,7 @@ export const KetersediaanView: React.FC<KetersediaanViewProps> = ({
           </SearchableSelect>
           <SearchableSelect
             value={tipeFilter}
-            onChange={(e) => handleTipeChange(e.target.value)}
+            onChange={(e) => setTipeFilter(e.target.value)}
             className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm min-h-[42px]"
             aria-label="Filter tipe bus"
           >
@@ -275,32 +250,29 @@ export const KetersediaanView: React.FC<KetersediaanViewProps> = ({
             ))}
           </SearchableSelect>
           <SearchableSelect
-            value={jenisFilter}
-            onChange={(e) => handleJenisChange(e.target.value)}
+            value={operatorFilter}
+            onChange={(e) => setOperatorFilter(e.target.value)}
             className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm min-h-[42px]"
-            aria-label="Filter jenis bus"
+            aria-label="Filter operator"
           >
-            <option value="">Semua Jenis Bus</option>
-            {jenisOptions.map((j) => {
-              const tNama = tipeMap.get(j.tipe_bus_id)?.nama || '';
-              return (
-                <option key={j.id} value={j.id}>
-                  {tipeFilter ? j.label : `${j.label}${tNama ? ` — ${tNama}` : ''}`}
-                </option>
-              );
-            })}
+            <option value="">Semua Operator</option>
+            {activeOperator.map((o) => (
+              <option key={o.id} value={o.id}>
+                {o.nama}
+              </option>
+            ))}
           </SearchableSelect>
         </div>
       </div>
 
-      {/* Tabel Rute x Tipe x Jenis x Media */}
+      {/* Tabel Rute x Tipe x Operator x Media */}
       <div className="rounded-xl border border-slate-200 bg-white card-accent-teal overflow-hidden">
         <div className="overflow-x-auto">
           <table className="w-full text-left border-collapse text-sm">
             <thead>
               <tr className="border-b border-slate-200 bg-slate-50 text-xs font-semibold text-slate-600">
                 <th className="py-3 px-4 sticky left-0 bg-slate-50 min-w-[230px]">
-                  Rute · Tipe &amp; Jenis Bus
+                  Rute · Tipe Bus &amp; Operator
                 </th>
                 {activeMedia.map((m) => (
                   <th key={m.id} className="py-3 px-3 text-center min-w-[110px]">
@@ -321,7 +293,7 @@ export const KetersediaanView: React.FC<KetersediaanViewProps> = ({
                       {row.tipeNama}
                     </div>
                     <div className="text-xs font-medium text-[#005EA8] truncate max-w-[260px]">
-                      {row.jenisLabel}
+                      {row.operatorNama}
                       {row.renopJumlah > 0 && (
                         <span className="ml-1.5 font-mono text-[11px] font-normal text-slate-500 tabular-nums">
                           ({row.renopJumlah} unit Renop)
@@ -336,7 +308,7 @@ export const KetersediaanView: React.FC<KetersediaanViewProps> = ({
                     const selected =
                       inspectCell?.ruteKode === row.ruteKode &&
                       inspectCell?.tipeId === row.tipeId &&
-                      inspectCell?.jenisId === row.jenisId &&
+                      inspectCell?.operatorId === row.operatorId &&
                       inspectCell?.mediaId === st.mediaId;
                     return (
                       <td key={st.mediaId} className="py-2.5 px-2 text-center">
@@ -350,8 +322,8 @@ export const KetersediaanView: React.FC<KetersediaanViewProps> = ({
                                 ruteKode: row.ruteKode,
                                 tipeId: row.tipeId,
                                 tipeNama: row.tipeNama,
-                                jenisId: row.jenisId,
-                                jenisLabel: row.jenisLabel,
+                                operatorId: row.operatorId,
+                                operatorNama: row.operatorNama,
                                 mediaId: st.mediaId,
                                 mediaNama: st.mediaNama,
                               });
@@ -383,7 +355,7 @@ export const KetersediaanView: React.FC<KetersediaanViewProps> = ({
               {rows.length === 0 && (
                 <tr>
                   <td colSpan={activeMedia.length + 1} className="py-10 px-4 text-center text-sm text-slate-500">
-                    Tidak ada kombinasi rute, tipe bus, jenis bus, dan Renop yang sesuai filter.
+                    Tidak ada kombinasi rute, tipe bus, operator, dan Renop yang sesuai filter.
                   </td>
                 </tr>
               )}
@@ -391,7 +363,7 @@ export const KetersediaanView: React.FC<KetersediaanViewProps> = ({
           </table>
         </div>
         <div className="border-t border-slate-200 bg-slate-50/60 px-4 py-3 text-xs text-slate-600">
-          Klik sel mana saja untuk memeriksa kandidat nomor body dari master Armada sesuai tipe dan jenis bus. Ketersediaan = Renop yang mendukung media dikurangi UnitMedia berstatus DIJADWALKAN_PASANG s.d. DIJADWALKAN_LEPAS.
+          Klik sel mana saja untuk memeriksa kandidat nomor body dari master Armada sesuai tipe bus dan operator. Ketersediaan = Renop yang mendukung media dikurangi UnitMedia berstatus DIJADWALKAN_PASANG s.d. DIJADWALKAN_LEPAS.
         </div>
       </div>
 
@@ -401,7 +373,7 @@ export const KetersediaanView: React.FC<KetersediaanViewProps> = ({
           <div className="flex flex-wrap items-baseline justify-between gap-2">
             <div>
               <h2 className="text-base font-bold text-slate-900">
-                Kandidat Nomor Body — Rute {inspectCell.ruteKode} · {inspectCell.tipeNama} · {inspectCell.jenisLabel} · {inspectCell.mediaNama}
+                Kandidat Nomor Body — Rute {inspectCell.ruteKode} · {inspectCell.tipeNama} · {inspectCell.operatorNama} · {inspectCell.mediaNama}
               </h2>
               <p className="text-xs text-slate-500 mt-0.5">
                 Bus dengan media eksklusif terisi ditampilkan abu-abu beserta peringatan brand yang menempatinya.
@@ -421,7 +393,7 @@ export const KetersediaanView: React.FC<KetersediaanViewProps> = ({
             barisOrders={barisOrders}
             unitMedia={unitMedia}
             tipeBusId={inspectCell.tipeId}
-            jenisBusId={inspectCell.jenisId}
+            operatorId={inspectCell.operatorId}
             mediaIds={[inspectCell.mediaId]}
             selectedIds={previewSelected}
             onChange={setPreviewSelected}

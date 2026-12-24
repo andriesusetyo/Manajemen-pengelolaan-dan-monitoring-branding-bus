@@ -19,11 +19,11 @@ var SCHEMAS = {
   Operator: BASE_FIELDS.concat(['nama']),
   TipeBus: BASE_FIELDS.concat(['nama']),
   JenisBus: BASE_FIELDS.concat(['label', 'tipe_bus_id', 'operator_id']),
-  Armada: BASE_FIELDS.concat(['nomor_body', 'nomor_body_norm', 'jenis_bus_id']),
+  Armada: BASE_FIELDS.concat(['nomor_body', 'nomor_body_norm', 'jenis_bus_id', 'tipe_bus_id', 'operator_id']),
   Rute: BASE_FIELDS.concat(['kode_rute', 'nama_rute', 'layanan']),
-  Renop: BASE_FIELDS.concat(['rute_id', 'jenis_bus_id', 'jumlah', 'tipe_bus_id']),
+  Renop: BASE_FIELDS.concat(['rute_id', 'jenis_bus_id', 'jumlah', 'tipe_bus_id', 'operator_id']),
   Media: BASE_FIELDS.concat(['kategori', 'nama', 'eksklusif']),
-  MatriksMedia: BASE_FIELDS.concat(['tipe_bus_id', 'jenis_bus_id', 'media_id', 'tersedia']),
+  MatriksMedia: BASE_FIELDS.concat(['tipe_bus_id', 'jenis_bus_id', 'media_id', 'tersedia', 'operator_id']),
   Agency: BASE_FIELDS.concat(['nama', 'pic', 'telepon', 'alamat']),
   Sales: BASE_FIELDS.concat(['nama', 'nik', 'telepon']),
   DepoPool: BASE_FIELDS.concat(['nama']),
@@ -41,7 +41,7 @@ var SCHEMAS = {
   Order: BASE_FIELDS.concat(['no_order', 'tanggal_order', 'agency_id', 'pic_mitra', 'catatan', 'status', 'sales_id']),
   BarisOrder: BASE_FIELDS.concat([
     'order_id', 'brand', 'rute_id', 'tipe_bus_id', 'media_ids',
-    'jumlah_unit', 'tanggal_awal', 'tanggal_akhir', 'pola_hari', 'target_tayang', 'jenis_bus_id'
+    'jumlah_unit', 'tanggal_awal', 'tanggal_akhir', 'pola_hari', 'target_tayang', 'jenis_bus_id', 'operator_id'
   ]),
   UnitMedia: BASE_FIELDS.concat([
     'baris_order_id', 'armada_id', 'media_id', 'status', 'target_tayang',
@@ -89,9 +89,14 @@ var MASTER_ENTITIES = [
 
 // Referensi untuk validasi hapus permanen
 var REFERENCE_MAP = {
-  Operator: [{ sheet: 'JenisBus', field: 'operator_id' }],
+  Operator: [
+    { sheet: 'Armada', field: 'operator_id' },
+    { sheet: 'Renop', field: 'operator_id' },
+    { sheet: 'MatriksMedia', field: 'operator_id' },
+    { sheet: 'BarisOrder', field: 'operator_id' }
+  ],
   TipeBus: [
-    { sheet: 'JenisBus', field: 'tipe_bus_id' },
+    { sheet: 'Armada', field: 'tipe_bus_id' },
     { sheet: 'Renop', field: 'tipe_bus_id' },
     { sheet: 'MatriksMedia', field: 'tipe_bus_id' },
     { sheet: 'BarisOrder', field: 'tipe_bus_id' }
@@ -461,8 +466,8 @@ function setupSpreadsheet() {
     }));
   }
 
-  // 6b. Backfill aman tipe_bus_id pada baris Renop lama dari relasi JenisBus
-  backfillRenopTipeBus();
+  // 6b. Backfill aman tipe_bus_id & operator_id dari relasi JenisBus lama (tanpa menghapus data)
+  backfillTipeAndOperatorFromLegacyJenis();
 
   // 7. Pastikan root folder Drive /Foto dan /BA ada dan simpan ID-nya di Setelan
   ensureDriveRootFolders();
@@ -690,8 +695,10 @@ function handleBootstrap(user) {
     var name = MASTER_ENTITIES[i];
     master[name] = readSheet(name);
   }
-  if (backfillRenopTipeBusIfNeeded(master.Renop, master.JenisBus)) {
+  if (backfillTipeAndOperatorIfNeeded(master)) {
+    master.Armada = readSheet('Armada');
     master.Renop = readSheet('Renop');
+    master.MatriksMedia = readSheet('MatriksMedia');
   }
   var allTugas = readSheet('Tugas').filter(function (t) { return toBool(t.aktif); });
   var visibleTugas = user.peran === 'PETUGAS'
@@ -877,33 +884,25 @@ function handleCreateOrder(user, payload) {
     var orders = readSheetRaw('Order');
     var noOrder = nextOrderNumber(orders, prefix, year);
 
-    var jenisList = readSheetRaw('JenisBus');
-    var jenisById = {};
-    for (var ji = 0; ji < jenisList.length; ji++) {
-      jenisById[String(jenisList[ji].id || '')] = jenisList[ji];
-    }
+    var tipeList = readSheetRaw('TipeBus');
+    var opList = readSheetRaw('Operator');
+    var tipeById = {};
+    var opById = {};
+    for (var ti = 0; ti < tipeList.length; ti++) tipeById[String(tipeList[ti].id || '')] = tipeList[ti];
+    for (var oi = 0; oi < opList.length; oi++) opById[String(opList[oi].id || '')] = opList[oi];
 
     var validatedLines = [];
     for (var vi = 0; vi < lines.length; vi++) {
       var vln = lines[vi] || {};
       var vTipeId = String(vln.tipe_bus_id || '').trim();
-      var vJenisId = String(vln.jenis_bus_id || '').trim();
-      if (vJenisId) {
-        var matchedJb = jenisById[vJenisId];
-        if (!matchedJb) {
-          return { ok: false, data: null, error: 'Jenis bus tidak ditemukan pada baris order #' + (vi + 1) + '.' };
-        }
-        var jbTipeId = String(matchedJb.tipe_bus_id || '').trim();
-        if (!vTipeId) {
-          vTipeId = jbTipeId;
-        } else if (vTipeId !== jbTipeId) {
-          return { ok: false, data: null, error: 'Jenis bus tidak sesuai dengan tipe bus pada baris order #' + (vi + 1) + '.' };
-        }
-      }
-      if (!vTipeId) {
+      var vOpId = String(vln.operator_id || '').trim();
+      if (!vTipeId || !tipeById[vTipeId]) {
         return { ok: false, data: null, error: 'Tipe bus wajib dipilih pada baris order #' + (vi + 1) + '.' };
       }
-      validatedLines.push({ raw: vln, tipe_bus_id: vTipeId, jenis_bus_id: vJenisId });
+      if (!vOpId || !opById[vOpId]) {
+        return { ok: false, data: null, error: 'Operator wajib dipilih pada baris order #' + (vi + 1) + '.' };
+      }
+      validatedLines.push({ raw: vln, tipe_bus_id: vTipeId, operator_id: vOpId });
     }
 
     var hasInitialUnits = lines.some(function (ln) {
@@ -933,7 +932,8 @@ function handleCreateOrder(user, payload) {
         brand: String(ln.brand || '').trim(),
         rute_id: String(ln.rute_id || ''),
         tipe_bus_id: validatedLines[i].tipe_bus_id,
-        jenis_bus_id: validatedLines[i].jenis_bus_id,
+        operator_id: validatedLines[i].operator_id,
+        jenis_bus_id: '',
         media_ids: JSON.stringify(mediaIds),
         jumlah_unit: Math.max(1, Number(ln.jumlah_unit || 1)),
         tanggal_awal: String(ln.tanggal_awal || ''),
@@ -946,7 +946,8 @@ function handleCreateOrder(user, payload) {
         id: boRec.id, created_at: boRec.created_at, updated_at: boRec.updated_at,
         created_by: boRec.created_by, aktif: true, order_id: boRec.order_id,
         brand: boRec.brand, rute_id: boRec.rute_id, tipe_bus_id: boRec.tipe_bus_id,
-        jenis_bus_id: boRec.jenis_bus_id,
+        operator_id: boRec.operator_id,
+        jenis_bus_id: '',
         media_ids: mediaIds, jumlah_unit: boRec.jumlah_unit, tanggal_awal: boRec.tanggal_awal,
         tanggal_akhir: boRec.tanggal_akhir, pola_hari: boRec.pola_hari,
         target_tayang: targetVal === '' ? null : Number(targetVal)
@@ -1830,8 +1831,10 @@ function handleSaveMaster(user, payload) {
     if (entity === 'Armada') {
       item.nomor_body = String(item.nomor_body || '').trim();
       item.nomor_body_norm = normalizeNomorBody(item.nomor_body);
-      if (!item.nomor_body_norm || !item.jenis_bus_id) {
-        return { ok: false, data: null, error: 'Nomor body dan Jenis Bus wajib diisi.' };
+      item.tipe_bus_id = String(item.tipe_bus_id || '').trim();
+      item.operator_id = String(item.operator_id || '').trim();
+      if (!item.nomor_body_norm || !item.tipe_bus_id || !item.operator_id) {
+        return { ok: false, data: null, error: 'No Body, Tipe Bus, dan Operator wajib diisi.' };
       }
       var dupArmada = rows.some(function (r) {
         return r.id !== item.id && r.nomor_body_norm === item.nomor_body_norm;
@@ -1852,23 +1855,11 @@ function handleSaveMaster(user, payload) {
       }
     } else if (entity === 'Renop') {
       item.jumlah = Number(item.jumlah || 0);
-      item.jenis_bus_id = String(item.jenis_bus_id || '').trim();
-      var rnTipeId = String(item.tipe_bus_id || '').trim();
-      if (item.jenis_bus_id) {
-        var jenisListForRenop = readSheet('JenisBus');
-        var matchedJb = jenisListForRenop.find(function (j) { return String(j.id) === item.jenis_bus_id; });
-        if (!matchedJb) {
-          return { ok: false, data: null, error: 'Jenis Bus tidak ditemukan.' };
-        }
-        if (!rnTipeId) {
-          rnTipeId = String(matchedJb.tipe_bus_id || '');
-        } else if (String(matchedJb.tipe_bus_id || '') !== rnTipeId) {
-          return { ok: false, data: null, error: 'Jenis Bus tidak sesuai dengan Tipe Bus yang dipilih.' };
-        }
-      }
-      item.tipe_bus_id = rnTipeId;
-      if (!item.rute_id || !item.tipe_bus_id || isNaN(item.jumlah) || item.jumlah < 0) {
-        return { ok: false, data: null, error: 'Rute, Tipe Bus, dan jumlah valid wajib diisi.' };
+      item.rute_id = String(item.rute_id || '').trim();
+      item.tipe_bus_id = String(item.tipe_bus_id || '').trim();
+      item.operator_id = String(item.operator_id || '').trim();
+      if (!item.rute_id || !item.tipe_bus_id || !item.operator_id || isNaN(item.jumlah) || item.jumlah < 0) {
+        return { ok: false, data: null, error: 'Rute, Tipe Bus, Operator, dan jumlah valid wajib diisi.' };
       }
     } else if (entity === 'JenisBus') {
       item.label = String(item.label || '').trim();
@@ -2016,20 +2007,21 @@ function handleDeleteMasterPermanent(user, payload) {
 }
 
 function handleSaveMatriksMediaBatch(user, payload) {
-  var entries = payload.entries || []; // [{tipe_bus_id, jenis_bus_id, media_id, tersedia}]
+  var entries = payload.entries || []; // [{tipe_bus_id, operator_id, media_id, tersedia}]
   return withScriptLock(function () {
     var now = nowIso();
     var existing = readSheetRaw('MatriksMedia');
     var map = {};
     for (var i = 0; i < existing.length; i++) {
-      var k = existing[i].tipe_bus_id + '|' + (existing[i].jenis_bus_id || '') + '|' + existing[i].media_id;
+      var k = existing[i].tipe_bus_id + '|' + (existing[i].operator_id || '') + '|' + existing[i].media_id;
       map[k] = existing[i];
     }
 
     var toAppend = [];
     for (var j = 0; j < entries.length; j++) {
       var e = entries[j];
-      var key = e.tipe_bus_id + '|' + (e.jenis_bus_id || '') + '|' + e.media_id;
+      var opKey = String(e.operator_id || '').trim();
+      var key = e.tipe_bus_id + '|' + opKey + '|' + e.media_id;
       if (map[key]) {
         map[key].tersedia = !!e.tersedia;
         map[key].aktif = true;
@@ -2037,7 +2029,8 @@ function handleSaveMatriksMediaBatch(user, payload) {
       } else {
         toAppend.push(buildBaseRecord(user.username, now, {
           tipe_bus_id: e.tipe_bus_id,
-          jenis_bus_id: e.jenis_bus_id || '',
+          jenis_bus_id: '',
+          operator_id: opKey,
           media_id: e.media_id,
           tersedia: !!e.tersedia
         }));
@@ -2067,26 +2060,22 @@ function handleImportMaster(user, payload) {
   return withScriptLock(function () {
     var now = nowIso();
     if (entity === 'Renop' && replaceAll) {
-      var jenisRowsForImport = readSheetRaw('JenisBus');
-      var jenisToTipeMap = {};
-      for (var ji = 0; ji < jenisRowsForImport.length; ji++) {
-        jenisToTipeMap[String(jenisRowsForImport[ji].id)] = String(jenisRowsForImport[ji].tipe_bus_id || '');
-      }
       var skippedRenop = 0;
       var newRenop = [];
       for (var ri = 0; ri < rows.length; ri++) {
         var rItem = rows[ri] || {};
         var rRuteId = String(rItem.rute_id || '').trim();
-        var rJenisId = String(rItem.jenis_bus_id || '').trim();
-        var rTipeId = String(rItem.tipe_bus_id || (rJenisId ? jenisToTipeMap[rJenisId] || '' : '')).trim();
-        if (!rRuteId || !rTipeId) {
+        var rTipeId = String(rItem.tipe_bus_id || '').trim();
+        var rOpId = String(rItem.operator_id || '').trim();
+        if (!rRuteId || !rTipeId || !rOpId) {
           skippedRenop++;
           continue;
         }
         newRenop.push(buildBaseRecord(user.username, now, {
           rute_id: rRuteId,
           tipe_bus_id: rTipeId,
-          jenis_bus_id: rJenisId,
+          operator_id: rOpId,
+          jenis_bus_id: '',
           jumlah: Number(rItem.jumlah || 0)
         }));
       }
@@ -2214,7 +2203,6 @@ function handleImportOrdersBatch(user, payload) {
     var salesList = readSheetRaw('Sales');
     var rutes = readSheetRaw('Rute');
     var tipeList = readSheetRaw('TipeBus');
-    var jenisList = readSheetRaw('JenisBus');
     var operatorList = readSheetRaw('Operator');
     var armadaList = readSheetRaw('Armada');
     var mediaList = readSheetRaw('Media');
@@ -2224,11 +2212,11 @@ function handleImportOrdersBatch(user, payload) {
 
     var changed = {
       Agency: false, Sales: false, Rute: false, TipeBus: false,
-      JenisBus: false, Armada: false, Media: false
+      Operator: false, Armada: false, Media: false
     };
     var createdMasterCount = {
       Agency: 0, Sales: 0, Rute: 0, TipeBus: 0,
-      JenisBus: 0, Armada: 0, Media: 0
+      Operator: 0, Armada: 0, Media: 0
     };
 
     var newOrders = [];
@@ -2310,27 +2298,19 @@ function handleImportOrdersBatch(user, payload) {
       return rec;
     }
 
-    function findOrCreateJenis(labelJenis, tipeBusId) {
-      var clean = String(labelJenis || '').trim();
-      var found = null;
-      if (clean) {
-        found = jenisList.find(function (j) { return String(j.label || '').trim().toLowerCase() === clean.toLowerCase(); });
+    function findOrCreateOperator(namaOp) {
+      var clean = String(namaOp || '').trim();
+      if (!clean) return null;
+      var found = operatorList.find(function (o) { return String(o.nama || '').trim().toLowerCase() === clean.toLowerCase(); });
+      if (found) {
+        if (!toBool(found.aktif)) { found.aktif = true; found.updated_at = now; changed.Operator = true; }
+        return found;
       }
-      if (!found && tipeBusId) {
-        found = jenisList.find(function (j) { return j.tipe_bus_id === tipeBusId && toBool(j.aktif); });
-      }
-      if (found) return found;
-      if (!autoCreateMaster || !tipeBusId) return null;
-      var activeOp = operatorList.find(function (o) { return toBool(o.aktif); });
-      var opId = activeOp ? activeOp.id : (operatorList.length > 0 ? operatorList[0].id : '');
-      var rec = buildBaseRecord(user.username, now, {
-        label: clean || 'JENIS-' + tipeBusId.slice(0, 6),
-        tipe_bus_id: tipeBusId,
-        operator_id: opId
-      });
-      jenisList.push(rec);
-      changed.JenisBus = true;
-      createdMasterCount.JenisBus++;
+      if (!autoCreateMaster) return null;
+      var rec = buildBaseRecord(user.username, now, { nama: clean });
+      operatorList.push(rec);
+      changed.Operator = true;
+      createdMasterCount.Operator++;
       return rec;
     }
 
@@ -2355,22 +2335,24 @@ function handleImportOrdersBatch(user, payload) {
       return rec;
     }
 
-    function findOrCreateArmada(nomorBody, jenisLabel, tipeBusId) {
+    function findOrCreateArmada(nomorBody, tipeBusId, operatorId) {
       var clean = String(nomorBody || '').trim();
       var norm = normalizeNomorBody(clean);
       if (!norm) return null;
       var found = armadaList.find(function (a) { return a.nomor_body_norm === norm; });
       if (found) {
         if (!toBool(found.aktif)) { found.aktif = true; found.updated_at = now; changed.Armada = true; }
+        if (!String(found.tipe_bus_id || '').trim() && tipeBusId) { found.tipe_bus_id = tipeBusId; changed.Armada = true; }
+        if (!String(found.operator_id || '').trim() && operatorId) { found.operator_id = operatorId; changed.Armada = true; }
         return found;
       }
-      if (!autoCreateMaster) return null;
-      var jb = findOrCreateJenis(jenisLabel, tipeBusId);
-      if (!jb) return null;
+      if (!autoCreateMaster || !tipeBusId || !operatorId) return null;
       var rec = buildBaseRecord(user.username, now, {
         nomor_body: clean,
         nomor_body_norm: norm,
-        jenis_bus_id: jb.id
+        jenis_bus_id: '',
+        tipe_bus_id: tipeBusId,
+        operator_id: operatorId
       });
       armadaList.push(rec);
       changed.Armada = true;
@@ -2392,7 +2374,7 @@ function handleImportOrdersBatch(user, payload) {
         String(bOld.brand || '').trim().toLowerCase(),
         bOld.rute_id,
         bOld.tipe_bus_id,
-        String(bOld.jenis_bus_id || '').trim(),
+        String(bOld.operator_id || '').trim(),
         String(bOld.tanggal_awal || '').slice(0, 10),
         String(bOld.tanggal_akhir || '').slice(0, 10)
       ].join('|');
@@ -2419,7 +2401,7 @@ function handleImportOrdersBatch(user, payload) {
       var salesTelp = String(r.sales_telepon || '').trim();
       var kodeRute = String(r.rute || '').trim().toUpperCase();
       var tipeNama = String(r.tipe_bus || '').trim();
-      var jenisLabel = String(r.jenis_bus || '').trim();
+      var operatorNama = String(r.operator || '').trim();
       var nomorBody = String(r.nomor_body || '').trim();
       var mediaRaw = String(r.media || '').trim();
       var kategoriMedia = String(r.kategori_media || '').trim();
@@ -2429,7 +2411,7 @@ function handleImportOrdersBatch(user, payload) {
       var polaHari = String(r.pola_hari || '').toUpperCase().indexOf('KERJA') !== -1 ? 'HARI_KERJA' : 'SETIAP_HARI';
       var catatan = String(r.catatan || '').trim();
 
-      if (!brand || !agencyNama || !kodeRute || (!tipeNama && !jenisLabel) || !mediaRaw || !nomorBody || !tglAwal || !tglAkhir || tglAkhir < tglAwal) {
+      if (!brand || !agencyNama || !kodeRute || !tipeNama || !mediaRaw || !nomorBody || !tglAwal || !tglAkhir || tglAkhir < tglAwal) {
         skipped++;
         continue;
       }
@@ -2437,19 +2419,14 @@ function handleImportOrdersBatch(user, payload) {
       var ag = findOrCreateAgency(agencyNama);
       var sl = salesNama ? findOrCreateSales(salesNama, salesNik, salesTelp) : null;
       var rt = findOrCreateRute(kodeRute, String(r.nama_rute || kodeRute));
-      var existingJenis = jenisLabel
-        ? jenisList.find(function (j) { return String(j.label || '').trim().toLowerCase() === jenisLabel.toLowerCase(); })
-        : null;
-      var tp = tipeNama
-        ? findOrCreateTipe(tipeNama)
-        : (existingJenis ? tipeList.find(function (t) { return t.id === existingJenis.tipe_bus_id; }) : null);
-      if (!ag || !rt || !tp) { skipped++; continue; }
-      if (existingJenis && String(existingJenis.tipe_bus_id || '') !== String(tp.id || '')) { skipped++; continue; }
+      var tp = findOrCreateTipe(tipeNama);
+      var existingArmada = armadaList.find(function (a) { return a.nomor_body_norm === normalizeNomorBody(nomorBody); });
+      var op = operatorNama
+        ? findOrCreateOperator(operatorNama)
+        : (existingArmada && existingArmada.operator_id ? operatorList.find(function (o) { return o.id === existingArmada.operator_id; }) : null);
+      if (!ag || !rt || !tp || !op) { skipped++; continue; }
 
-      var resolvedJenis = jenisLabel ? (existingJenis || findOrCreateJenis(jenisLabel, tp.id)) : null;
-      var resolvedJenisId = resolvedJenis ? String(resolvedJenis.id || '') : '';
-
-      var arm = findOrCreateArmada(nomorBody, jenisLabel, tp.id);
+      var arm = findOrCreateArmada(nomorBody, tp.id, op.id);
       if (!arm) { skipped++; continue; }
 
       var mediaNames = mediaRaw.split(/[;,]+/).map(function (s) { return s.trim(); }).filter(Boolean);
@@ -2481,7 +2458,7 @@ function handleImportOrdersBatch(user, payload) {
         orderByNo[noOrder] = orderRec;
       }
 
-      var bKey = [orderRec.id, brand.toLowerCase(), rt.id, tp.id, resolvedJenisId, tglAwal, tglAkhir].join('|');
+      var bKey = [orderRec.id, brand.toLowerCase(), rt.id, tp.id, op.id, tglAwal, tglAkhir].join('|');
       var boRec = barisByKey[bKey];
       if (!boRec) {
         boRec = buildBaseRecord(user.username, now, {
@@ -2489,7 +2466,8 @@ function handleImportOrdersBatch(user, payload) {
           brand: brand,
           rute_id: rt.id,
           tipe_bus_id: tp.id,
-          jenis_bus_id: resolvedJenisId,
+          operator_id: op.id,
+          jenis_bus_id: '',
           media_ids: JSON.stringify(mediaIds),
           jumlah_unit: 0,
           tanggal_awal: tglAwal,
@@ -2565,7 +2543,7 @@ function handleImportOrdersBatch(user, payload) {
     if (changed.Sales) { writeAllRows('Sales', salesList); invalidateEntityCache('Sales'); }
     if (changed.Rute) { writeAllRows('Rute', rutes); invalidateEntityCache('Rute'); }
     if (changed.TipeBus) { writeAllRows('TipeBus', tipeList); invalidateEntityCache('TipeBus'); }
-    if (changed.JenisBus) { writeAllRows('JenisBus', jenisList); invalidateEntityCache('JenisBus'); }
+    if (changed.Operator) { writeAllRows('Operator', operatorList); invalidateEntityCache('Operator'); }
     if (changed.Armada) { writeAllRows('Armada', armadaList); invalidateEntityCache('Armada'); }
     if (changed.Media) { writeAllRows('Media', mediaList); invalidateEntityCache('Media'); }
 
@@ -2924,43 +2902,100 @@ function writeAllRows(name, records) {
   SpreadsheetApp.flush();
 }
 
-function backfillRenopTipeBusIfNeeded(cachedRenop, cachedJenis) {
-  var renopList = cachedRenop || [];
-  var jenisList = cachedJenis || [];
-  if (renopList.length === 0 || jenisList.length === 0) return false;
+function backfillTipeAndOperatorIfNeeded(master) {
+  var jenisList = (master && master.JenisBus) || [];
+  if (jenisList.length === 0) return false;
   var jMap = {};
   for (var i = 0; i < jenisList.length; i++) {
-    jMap[String(jenisList[i].id)] = String(jenisList[i].tipe_bus_id || '');
+    jMap[String(jenisList[i].id)] = jenisList[i];
   }
-  var needsUpdate = renopList.some(function (r) {
-    return !String(r.tipe_bus_id || '').trim() && r.jenis_bus_id && jMap[String(r.jenis_bus_id)];
+  var needsArmada = ((master && master.Armada) || []).some(function (a) {
+    return a.jenis_bus_id && jMap[String(a.jenis_bus_id)] &&
+      (!String(a.tipe_bus_id || '').trim() || !String(a.operator_id || '').trim());
   });
-  if (!needsUpdate) return false;
+  var needsRenop = ((master && master.Renop) || []).some(function (r) {
+    return r.jenis_bus_id && jMap[String(r.jenis_bus_id)] &&
+      (!String(r.tipe_bus_id || '').trim() || !String(r.operator_id || '').trim());
+  });
+  var needsMatriks = ((master && master.MatriksMedia) || []).some(function (m) {
+    return m.jenis_bus_id && jMap[String(m.jenis_bus_id)] && !String(m.operator_id || '').trim();
+  });
+  if (!needsArmada && !needsRenop && !needsMatriks) return false;
   return withScriptLock(function () {
-    return backfillRenopTipeBus();
+    return backfillTipeAndOperatorFromLegacyJenis();
   });
 }
 
-function backfillRenopTipeBus() {
-  var renopRaw = readSheetRaw('Renop');
+function backfillTipeAndOperatorFromLegacyJenis() {
   var jenisRaw = readSheetRaw('JenisBus');
-  if (renopRaw.length === 0 || jenisRaw.length === 0) return false;
+  if (jenisRaw.length === 0) return false;
   var jMap = {};
   for (var i = 0; i < jenisRaw.length; i++) {
-    jMap[String(jenisRaw[i].id)] = String(jenisRaw[i].tipe_bus_id || '');
+    jMap[String(jenisRaw[i].id)] = jenisRaw[i];
   }
-  var changed = false;
-  for (var k = 0; k < renopRaw.length; k++) {
-    var row = renopRaw[k];
-    if (!String(row.tipe_bus_id || '').trim() && row.jenis_bus_id && jMap[String(row.jenis_bus_id)]) {
-      row.tipe_bus_id = jMap[String(row.jenis_bus_id)];
-      changed = true;
+  var anyChanged = false;
+
+  var armadaRaw = readSheetRaw('Armada');
+  var armadaChanged = false;
+  for (var a = 0; a < armadaRaw.length; a++) {
+    var jbA = armadaRaw[a].jenis_bus_id ? jMap[String(armadaRaw[a].jenis_bus_id)] : null;
+    if (!jbA) continue;
+    if (!String(armadaRaw[a].tipe_bus_id || '').trim() && jbA.tipe_bus_id) {
+      armadaRaw[a].tipe_bus_id = String(jbA.tipe_bus_id);
+      armadaChanged = true;
+    }
+    if (!String(armadaRaw[a].operator_id || '').trim() && jbA.operator_id) {
+      armadaRaw[a].operator_id = String(jbA.operator_id);
+      armadaChanged = true;
     }
   }
-  if (!changed) return false;
-  writeAllRows('Renop', renopRaw);
-  invalidateEntityCache('Renop');
-  return true;
+  if (armadaChanged) {
+    writeAllRows('Armada', armadaRaw);
+    invalidateEntityCache('Armada');
+    anyChanged = true;
+  }
+
+  var renopRaw = readSheetRaw('Renop');
+  var renopChanged = false;
+  for (var k = 0; k < renopRaw.length; k++) {
+    var jbR = renopRaw[k].jenis_bus_id ? jMap[String(renopRaw[k].jenis_bus_id)] : null;
+    if (!jbR) continue;
+    if (!String(renopRaw[k].tipe_bus_id || '').trim() && jbR.tipe_bus_id) {
+      renopRaw[k].tipe_bus_id = String(jbR.tipe_bus_id);
+      renopChanged = true;
+    }
+    if (!String(renopRaw[k].operator_id || '').trim() && jbR.operator_id) {
+      renopRaw[k].operator_id = String(jbR.operator_id);
+      renopChanged = true;
+    }
+  }
+  if (renopChanged) {
+    writeAllRows('Renop', renopRaw);
+    invalidateEntityCache('Renop');
+    anyChanged = true;
+  }
+
+  var matriksRaw = readSheetRaw('MatriksMedia');
+  var matriksChanged = false;
+  for (var m = 0; m < matriksRaw.length; m++) {
+    var jbM = matriksRaw[m].jenis_bus_id ? jMap[String(matriksRaw[m].jenis_bus_id)] : null;
+    if (!jbM) continue;
+    if (!String(matriksRaw[m].tipe_bus_id || '').trim() && jbM.tipe_bus_id) {
+      matriksRaw[m].tipe_bus_id = String(jbM.tipe_bus_id);
+      matriksChanged = true;
+    }
+    if (!String(matriksRaw[m].operator_id || '').trim() && jbM.operator_id) {
+      matriksRaw[m].operator_id = String(jbM.operator_id);
+      matriksChanged = true;
+    }
+  }
+  if (matriksChanged) {
+    writeAllRows('MatriksMedia', matriksRaw);
+    invalidateEntityCache('MatriksMedia');
+    anyChanged = true;
+  }
+
+  return anyChanged;
 }
 
 function getRowById(name, id) {
@@ -4023,13 +4058,17 @@ function handleExtendUnitMedia(user, payload) {
   lock.waitLock(15000);
   try {
     var umId = String(payload.unit_media_id || '');
-    var tambahan = Math.max(1, Number(payload.tambahan || 0));
+    var tambahanRaw = Number(payload.tambahan);
+    if (!isFinite(tambahanRaw) || Math.floor(tambahanRaw) !== tambahanRaw || tambahanRaw < 1) {
+      throw new Error('Tambahan hari perpanjangan harus berupa angka bulat minimal 1.');
+    }
+    var tambahan = tambahanRaw;
     var alasanId = String(payload.alasan_id || '');
     var catatan = String(payload.catatan || '').trim();
     if (!alasanId) throw new Error('Alasan perpanjangan (PERPANJANG) wajib dipilih.');
     var units = readSheetRaw('UnitMedia');
     var um = null;
-    for (var i = 0; i < units.length; i++) { if (units[i].id === umId) { um = units[i]; break; } }
+    for (var i = 0; i < units.length; i++) { if (toBool(units[i].aktif) && units[i].id === umId) { um = units[i]; break; } }
     if (!um) throw new Error('UnitMedia tidak ditemukan.');
     if (['DILEPAS', 'DIGANTI', 'DIBATALKAN'].indexOf(String(um.status || '')) !== -1) {
       throw new Error('UnitMedia berstatus ' + um.status + ' tidak dapat diperpanjang.');
@@ -4071,9 +4110,9 @@ function handleStopUnitMedia(user, payload) {
     if (!alasanId) throw new Error('Alasan penghentian (STOP) wajib dipilih.');
     var units = readSheetRaw('UnitMedia');
     var um = null;
-    for (var i = 0; i < units.length; i++) { if (units[i].id === umId) { um = units[i]; break; } }
+    for (var i = 0; i < units.length; i++) { if (toBool(units[i].aktif) && units[i].id === umId) { um = units[i]; break; } }
     if (!um) throw new Error('UnitMedia tidak ditemukan.');
-    if (['DILEPAS', 'DIGANTI', 'DIBATALKAN'].indexOf(String(um.status || '')) !== -1) {
+    if (['DILEPAS', 'DIGANTI', 'DIBATALKAN', 'DIJADWALKAN_LEPAS'].indexOf(String(um.status || '')) !== -1) {
       throw new Error('UnitMedia berstatus ' + um.status + ' tidak dapat dihentikan.');
     }
     var now = nowIso();
@@ -4113,12 +4152,20 @@ function handleReplaceActiveUnitMedia(user, payload) {
 
     var units = readSheetRaw('UnitMedia');
     var umLama = null;
-    for (var i = 0; i < units.length; i++) { if (units[i].id === umId) { umLama = units[i]; break; } }
+    for (var i = 0; i < units.length; i++) { if (toBool(units[i].aktif) && units[i].id === umId) { umLama = units[i]; break; } }
     if (!umLama) throw new Error('UnitMedia lama tidak ditemukan.');
     if (['AKTIF', 'MENUNGGU_KEPUTUSAN'].indexOf(umLama.status) === -1) {
       throw new Error('Hanya unit berstatus AKTIF atau MENUNGGU_KEPUTUSAN yang dapat diganti melalui fitur ini.');
     }
     if (!newArmadaId || newArmadaId === umLama.armada_id) throw new Error('Pilih nomor body pengganti yang berbeda.');
+
+    var bo = getRowById('BarisOrder', umLama.baris_order_id);
+    if (!bo || !toBool(bo.aktif)) throw new Error('Baris order induk tidak ditemukan.');
+    var ord = bo.order_id ? getRowById('Order', bo.order_id) : null;
+    if (!ord || !toBool(ord.aktif)) throw new Error('Order kontrak induk tidak ditemukan.');
+    if (!isOrderOpenStatus(ord.status)) {
+      throw new Error('Tidak dapat mengganti bus karena order kontrak sudah berstatus ' + ord.status + '.');
+    }
 
     // Cek bentrok media eksklusif pada nomor body pengganti
     var mediaRow = getRowById('Media', umLama.media_id);
@@ -4135,7 +4182,6 @@ function handleReplaceActiveUnitMedia(user, payload) {
       }
     }
 
-    var bo = getRowById('BarisOrder', umLama.baris_order_id);
     var tayangRows = readSheetRaw('TayangHarian').filter(function (t) {
       return toBool(t.aktif) && t.unit_media_id === umLama.id && t.status === 'TERVERIFIKASI';
     });
@@ -4192,11 +4238,27 @@ function handleReplaceActiveUnitMedia(user, payload) {
     invalidateEntityCache('Penggantian');
     var updatedOrder = syncOrderStatusByBaris(umLama.baris_order_id, units, now, user.username, 'Ganti bus aktif');
     writeAudit(user.username, 'UnitMedia', umLama.id, 'GANTI_BUS_AKTIF', umLama.armada_id, newArmadaId + ' (sisa ' + sisa + ')', gsGetAlasanNama(alasanId) + (catatan ? ' · ' + catatan : ''));
+    var umBaruResp = {
+      id: umBaru.id,
+      created_at: umBaru.created_at,
+      updated_at: umBaru.updated_at,
+      created_by: umBaru.created_by,
+      aktif: true,
+      baris_order_id: umBaru.baris_order_id,
+      armada_id: umBaru.armada_id,
+      media_id: umBaru.media_id,
+      status: umBaru.status,
+      target_tayang: targetAwal > 0 ? sisa : null,
+      tanggal_mulai_tayang: umBaru.tanggal_mulai_tayang,
+      tanggal_akhir_hitung: umBaru.tanggal_akhir_hitung,
+      induk_unit_id: umBaru.induk_unit_id,
+      status_nobody: umBaru.status_nobody
+    };
     return {
       ok: true,
       data: {
         unitLama: umLama,
-        unitBaru: umBaru,
+        unitBaru: umBaruResp,
         penggantian: gantiRec,
         createdTugas: createdTugas,
         order: updatedOrder
@@ -4292,7 +4354,8 @@ function handleReplaceBrandUnitMedia(user, payload) {
       brand: brandBaru,
       rute_id: String(boLama.rute_id || ''),
       tipe_bus_id: String(boLama.tipe_bus_id || ''),
-      jenis_bus_id: String(boLama.jenis_bus_id || ''),
+      operator_id: String(boLama.operator_id || ''),
+      jenis_bus_id: '',
       media_ids: JSON.stringify([String(umLama.media_id || '')]),
       jumlah_unit: 1,
       tanggal_awal: String(boLama.tanggal_awal || '').slice(0, 10),
@@ -4312,7 +4375,8 @@ function handleReplaceBrandUnitMedia(user, payload) {
       brand: boBaruSheet.brand,
       rute_id: boBaruSheet.rute_id,
       tipe_bus_id: boBaruSheet.tipe_bus_id,
-      jenis_bus_id: boBaruSheet.jenis_bus_id,
+      operator_id: boBaruSheet.operator_id,
+      jenis_bus_id: '',
       media_ids: [String(umLama.media_id || '')],
       jumlah_unit: 1,
       tanggal_awal: boBaruSheet.tanggal_awal,

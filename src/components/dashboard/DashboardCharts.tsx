@@ -501,7 +501,6 @@ export const TayangTrendChart: React.FC<ChartSectionProps> = ({ data, onNavigate
  */
 export const FleetBreakdownBars: React.FC<{ data: BootstrapData }> = ({ data }) => {
   const { items, totalArmada } = useMemo(() => {
-    const jenisToTipe = new Map(data.master.JenisBus.map((j) => [j.id, j.tipe_bus_id]));
     const tipeNames = new Map(data.master.TipeBus.map((t) => [t.id, t.nama]));
     const counts = new Map<string, number>();
 
@@ -509,7 +508,7 @@ export const FleetBreakdownBars: React.FC<{ data: BootstrapData }> = ({ data }) 
     for (const a of data.master.Armada) {
       if (!a.aktif) continue;
       total += 1;
-      const tipeId = jenisToTipe.get(a.jenis_bus_id) || '';
+      const tipeId = a.tipe_bus_id || '';
       const label = tipeNames.get(tipeId) || 'Lainnya';
       counts.set(label, (counts.get(label) || 0) + 1);
     }
@@ -524,7 +523,7 @@ export const FleetBreakdownBars: React.FC<{ data: BootstrapData }> = ({ data }) 
       .slice(0, 5);
 
     return { items: sorted, totalArmada: total };
-  }, [data.master.Armada, data.master.JenisBus, data.master.TipeBus]);
+  }, [data.master.Armada, data.master.TipeBus]);
 
   if (items.length === 0) return null;
 

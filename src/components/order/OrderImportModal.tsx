@@ -36,7 +36,7 @@ interface ImportRowPayload {
   rute: string;
   nama_rute: string;
   tipe_bus: string;
-  jenis_bus: string;
+  operator: string;
   nomor_body: string;
   media: string;
   kategori_media: string;
@@ -64,7 +64,7 @@ const TEMPLATE_HEADERS = [
   'brand',
   'rute',
   'tipe_bus',
-  'jenis_bus',
+  'operator',
   'nomor_body',
   'media',
   'tanggal_awal',
@@ -132,7 +132,7 @@ export const OrderImportModal: React.FC<OrderImportModalProps> = ({
         'Contoh Brand Aktif',
         master.Rute[0]?.kode_rute || '1',
         master.TipeBus[0]?.nama || 'Maxi',
-        master.JenisBus[0]?.label || '',
+        master.Operator[0]?.nama || 'Mayasari Bakti',
         master.Armada[0]?.nomor_body || 'TJ-230301',
         master.Media[0]?.nama || 'Full Body',
         '2026-11-15',
@@ -181,10 +181,12 @@ export const OrderImportModal: React.FC<OrderImportModalProps> = ({
       const tipeMapByName = new Map(
         master.TipeBus.map((t) => [String(t.nama ?? '').trim().toLowerCase(), t])
       );
-      const jenisMapByLabel = new Map(
-        master.JenisBus.map((j) => [String(j.label ?? '').trim().toLowerCase(), j])
+      const opMapByName = new Map(
+        master.Operator.map((o) => [String(o.nama ?? '').trim().toLowerCase(), o])
       );
-      const armadaSet = new Set(master.Armada.map((a) => String(a.nomor_body_norm ?? '')));
+      const armadaByNorm = new Map(
+        master.Armada.map((a) => [String(a.nomor_body_norm ?? ''), a])
+      );
       const mediaSet = new Set(master.Media.map((m) => String(m.nama ?? '').trim().toLowerCase()));
       const existingOrderNoSet = new Set(orders.map((o) => String(o.no_order ?? '').trim().toUpperCase()));
 
@@ -203,7 +205,7 @@ export const OrderImportModal: React.FC<OrderImportModalProps> = ({
           const rute = getText(raw, ['rute', 'koderute', 'koridor']).toUpperCase();
           const nama_rute = getText(raw, ['namarute', 'trayek']);
           const tipe_bus = getText(raw, ['tipebus', 'tipe', 'typebus']);
-          const jenis_bus = getText(raw, ['jenisbus', 'jenis']);
+          const operator = getText(raw, ['operator', 'namaoperator', 'operatornama']);
           const nomor_body = getText(raw, ['nomorbody', 'nobody', 'nobus', 'body']);
           const media = getText(raw, ['media', 'namamedia', 'jenismedia']);
           const kategori_media = getText(raw, ['kategorimedia', 'kategori']);
@@ -216,11 +218,19 @@ export const OrderImportModal: React.FC<OrderImportModalProps> = ({
           const pola_hari = getText(raw, ['polahari', 'pola', 'hari']) || 'SETIAP_HARI';
           const catatan = getText(raw, ['catatan', 'keterangan', 'notes']);
 
+          const normBody = normalizeNomorBody(nomor_body);
+          const existingArmada = normBody ? armadaByNorm.get(normBody) : undefined;
+          const inferredOp = !operator && existingArmada?.operator_id
+            ? master.Operator.find((o) => o.id === existingArmada.operator_id)?.nama || ''
+            : '';
+          const effectiveOp = operator || inferredOp;
+
           const errors: string[] = [];
           if (!agency) errors.push('Agency kosong');
           if (!brand) errors.push('Brand kosong');
           if (!rute) errors.push('Rute kosong');
-          if (!tipe_bus && !jenis_bus) errors.push('Tipe/jenis bus kosong');
+          if (!tipe_bus) errors.push('Tipe bus kosong');
+          if (!effectiveOp) errors.push('Operator kosong');
           if (!nomor_body) errors.push('No. body kosong');
           if (!media) errors.push('Media kosong');
           if (!tanggal_awal) errors.push('Tgl awal tidak valid');
@@ -230,10 +240,7 @@ export const OrderImportModal: React.FC<OrderImportModalProps> = ({
           }
 
           const matchedTipe = tipe_bus ? tipeMapByName.get(tipe_bus.toLowerCase()) : undefined;
-          const matchedJenis = jenis_bus ? jenisMapByLabel.get(jenis_bus.toLowerCase()) : undefined;
-          if (matchedTipe && matchedJenis && matchedJenis.tipe_bus_id !== matchedTipe.id) {
-            errors.push('Jenis bus tidak sesuai tipe bus');
-          }
+          const matchedOp = effectiveOp ? opMapByName.get(effectiveOp.toLowerCase()) : undefined;
 
           const newMasters: string[] = [];
           if (agency && !agencySet.has(agency.toLowerCase())) newMasters.push(`Mitra: ${agency}`);
@@ -246,9 +253,8 @@ export const OrderImportModal: React.FC<OrderImportModalProps> = ({
           }
           if (rute && !ruteSet.has(rute)) newMasters.push(`Rute: ${rute}`);
           if (tipe_bus && !matchedTipe) newMasters.push(`Tipe: ${tipe_bus}`);
-          if (jenis_bus && !matchedJenis) newMasters.push(`Jenis: ${jenis_bus}`);
-          const normBody = normalizeNomorBody(nomor_body);
-          if (normBody && !armadaSet.has(normBody)) newMasters.push(`Armada: ${nomor_body}`);
+          if (effectiveOp && !matchedOp) newMasters.push(`Operator: ${effectiveOp}`);
+          if (normBody && !existingArmada) newMasters.push(`Armada: ${nomor_body}`);
           if (media) {
             for (const mn of media.split(/[;,]+/).map((s) => s.trim()).filter(Boolean)) {
               if (!mediaSet.has(mn.toLowerCase())) newMasters.push(`Media: ${mn}`);
@@ -268,7 +274,7 @@ export const OrderImportModal: React.FC<OrderImportModalProps> = ({
               rute,
               nama_rute,
               tipe_bus,
-              jenis_bus,
+              operator: effectiveOp,
               nomor_body,
               media,
               kategori_media,
@@ -404,7 +410,7 @@ export const OrderImportModal: React.FC<OrderImportModalProps> = ({
             <div className="text-xs text-slate-600 space-y-1">
               <p className="font-semibold text-[#0F172A]">Format Kolom Utama:</p>
               <p>
-                <span className="font-mono text-[11px]">no_order, tanggal_order, agency, sales, sales_nik, sales_telepon, brand, rute, tipe_bus, jenis_bus, nomor_body, media, tanggal_awal, tanggal_akhir</span>.
+                <span className="font-mono text-[11px]">no_order, tanggal_order, agency, sales, sales_nik, sales_telepon, brand, rute, tipe_bus, operator, nomor_body, media, tanggal_awal, tanggal_akhir</span>.
               </p>
               <p className="text-slate-500">
                 Jika satu order punya banyak bus, tulis 1 baris per nomor body dengan <span className="font-mono">no_order</span> yang sama — sistem akan mengelompokkannya otomatis.
@@ -455,7 +461,7 @@ export const OrderImportModal: React.FC<OrderImportModalProps> = ({
                   Otomatis tambahkan Master yang belum ada
                 </p>
                 <p className="text-slate-500 mt-0.5">
-                  Mitra/Agency, Sales, Rute, Tipe Bus, Armada, dan Media baru akan dibuat otomatis saat impor.
+                  Mitra/Agency, Sales, Rute, Tipe Bus, Operator, Armada, dan Media baru akan dibuat otomatis saat impor.
                 </p>
               </div>
             </label>
@@ -542,7 +548,7 @@ export const OrderImportModal: React.FC<OrderImportModalProps> = ({
                               </div>
                               <div className="text-slate-500">
                                 Rute {row.data.rute || '-'} · {row.data.tipe_bus || '-'}
-                                {row.data.jenis_bus ? ` · ${row.data.jenis_bus}` : ''} · {row.data.media || '-'}
+                                {row.data.operator ? ` · ${row.data.operator}` : ''} · {row.data.media || '-'}
                               </div>
                             </td>
                             <td className="py-2.5 px-3 tabular-nums whitespace-nowrap text-slate-600">

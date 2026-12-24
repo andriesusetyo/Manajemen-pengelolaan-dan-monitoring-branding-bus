@@ -114,25 +114,26 @@ export async function createInitialDemoState(): Promise<DemoState> {
     { ...base('jb-ss-ev'), label: 'SS ZHONGTONG EV', tipe_bus_id: 'tb-ev', operator_id: 'op-ss' },
   ];
 
-  const armadaRaw: Array<[string, string, string]> = [
-    ['arm-1', 'MYS 210101', 'jb-mys-maxi'],
-    ['arm-2', 'MYS 210102', 'jb-mys-maxi'],
-    ['arm-3', 'TJ 220201', 'jb-tj-maxi'],
-    ['arm-4', 'TJ 220202', 'jb-tj-maxi'],
-    ['arm-5', 'TJ 230301', 'jb-tj-artic'],
-    ['arm-6', 'TJ 230302', 'jb-tj-artic'],
-    ['arm-7', 'SAF 230401', 'jb-ss-artic'],
-    ['arm-8', 'SAF 230402', 'jb-ss-artic'],
-    ['arm-9', 'MYS 240501', 'jb-mys-ev'],
-    ['arm-10', 'MYS 240502', 'jb-mys-ev'],
-    ['arm-11', 'SAF 240601', 'jb-ss-ev'],
-    ['arm-12', 'SAF 240602', 'jb-ss-ev'],
+  const armadaRaw: Array<[string, string, string, string]> = [
+    ['arm-1', 'MYS 210101', 'tb-maxi', 'op-mys'],
+    ['arm-2', 'MYS 210102', 'tb-maxi', 'op-mys'],
+    ['arm-3', 'TJ 220201', 'tb-maxi', 'op-swakelola'],
+    ['arm-4', 'TJ 220202', 'tb-maxi', 'op-swakelola'],
+    ['arm-5', 'TJ 230301', 'tb-artic', 'op-swakelola'],
+    ['arm-6', 'TJ 230302', 'tb-artic', 'op-swakelola'],
+    ['arm-7', 'SAF 230401', 'tb-artic', 'op-ss'],
+    ['arm-8', 'SAF 230402', 'tb-artic', 'op-ss'],
+    ['arm-9', 'MYS 240501', 'tb-ev', 'op-mys'],
+    ['arm-10', 'MYS 240502', 'tb-ev', 'op-mys'],
+    ['arm-11', 'SAF 240601', 'tb-ev', 'op-ss'],
+    ['arm-12', 'SAF 240602', 'tb-ev', 'op-ss'],
   ];
-  const armada: Armada[] = armadaRaw.map(([id, nomor_body, jenis_bus_id]) => ({
+  const armada: Armada[] = armadaRaw.map(([id, nomor_body, tipe_bus_id, operator_id]) => ({
     ...base(id),
     nomor_body,
     nomor_body_norm: normalizeNomorBody(nomor_body),
-    jenis_bus_id,
+    tipe_bus_id,
+    operator_id,
   }));
 
   const rute: Rute[] = [
@@ -143,13 +144,13 @@ export async function createInitialDemoState(): Promise<DemoState> {
   ];
 
   const renop: Renop[] = [
-    { ...base('rn-1'), rute_id: 'rt-1', tipe_bus_id: 'tb-artic', jenis_bus_id: 'jb-tj-artic', jumlah: 2 },
-    { ...base('rn-2'), rute_id: 'rt-1', tipe_bus_id: 'tb-maxi', jenis_bus_id: 'jb-mys-maxi', jumlah: 2 },
-    { ...base('rn-7'), rute_id: 'rt-1', tipe_bus_id: 'tb-maxi', jenis_bus_id: 'jb-tj-maxi', jumlah: 2 },
-    { ...base('rn-3'), rute_id: 'rt-1a', tipe_bus_id: 'tb-ev', jenis_bus_id: 'jb-mys-ev', jumlah: 2 },
-    { ...base('rn-4'), rute_id: 'rt-3', tipe_bus_id: 'tb-maxi', jenis_bus_id: 'jb-tj-maxi', jumlah: 2 },
-    { ...base('rn-5'), rute_id: 'rt-3', tipe_bus_id: 'tb-artic', jenis_bus_id: 'jb-ss-artic', jumlah: 2 },
-    { ...base('rn-6'), rute_id: 'rt-8', tipe_bus_id: 'tb-ev', jenis_bus_id: 'jb-ss-ev', jumlah: 2 },
+    { ...base('rn-1'), rute_id: 'rt-1', tipe_bus_id: 'tb-artic', operator_id: 'op-swakelola', jumlah: 2 },
+    { ...base('rn-2'), rute_id: 'rt-1', tipe_bus_id: 'tb-maxi', operator_id: 'op-mys', jumlah: 2 },
+    { ...base('rn-7'), rute_id: 'rt-1', tipe_bus_id: 'tb-maxi', operator_id: 'op-swakelola', jumlah: 2 },
+    { ...base('rn-3'), rute_id: 'rt-1a', tipe_bus_id: 'tb-ev', operator_id: 'op-mys', jumlah: 2 },
+    { ...base('rn-4'), rute_id: 'rt-3', tipe_bus_id: 'tb-maxi', operator_id: 'op-swakelola', jumlah: 2 },
+    { ...base('rn-5'), rute_id: 'rt-3', tipe_bus_id: 'tb-artic', operator_id: 'op-ss', jumlah: 2 },
+    { ...base('rn-6'), rute_id: 'rt-8', tipe_bus_id: 'tb-ev', operator_id: 'op-ss', jumlah: 2 },
   ];
 
   const media: Media[] = [
@@ -163,28 +164,28 @@ export async function createInitialDemoState(): Promise<DemoState> {
 
   const matriksMedia: MatriksMedia[] = [
     // Default per TipeBus Maxi
-    { ...base('mm-1'), tipe_bus_id: 'tb-maxi', jenis_bus_id: '', media_id: 'md-fb', tersedia: true },
-    { ...base('mm-2'), tipe_bus_id: 'tb-maxi', jenis_bus_id: '', media_id: 'md-ip', tersedia: true },
-    { ...base('mm-3'), tipe_bus_id: 'tb-maxi', jenis_bus_id: '', media_id: 'md-ib', tersedia: true },
-    { ...base('mm-4'), tipe_bus_id: 'tb-maxi', jenis_bus_id: '', media_id: 'md-va', tersedia: true },
-    { ...base('mm-5'), tipe_bus_id: 'tb-maxi', jenis_bus_id: '', media_id: 'md-vd', tersedia: false },
-    { ...base('mm-6'), tipe_bus_id: 'tb-maxi', jenis_bus_id: '', media_id: 'md-vl', tersedia: false },
+    { ...base('mm-1'), tipe_bus_id: 'tb-maxi', operator_id: '', media_id: 'md-fb', tersedia: true },
+    { ...base('mm-2'), tipe_bus_id: 'tb-maxi', operator_id: '', media_id: 'md-ip', tersedia: true },
+    { ...base('mm-3'), tipe_bus_id: 'tb-maxi', operator_id: '', media_id: 'md-ib', tersedia: true },
+    { ...base('mm-4'), tipe_bus_id: 'tb-maxi', operator_id: '', media_id: 'md-va', tersedia: true },
+    { ...base('mm-5'), tipe_bus_id: 'tb-maxi', operator_id: '', media_id: 'md-vd', tersedia: false },
+    { ...base('mm-6'), tipe_bus_id: 'tb-maxi', operator_id: '', media_id: 'md-vl', tersedia: false },
     // Default per TipeBus Articulated
-    { ...base('mm-7'), tipe_bus_id: 'tb-artic', jenis_bus_id: '', media_id: 'md-fb', tersedia: true },
-    { ...base('mm-8'), tipe_bus_id: 'tb-artic', jenis_bus_id: '', media_id: 'md-ip', tersedia: true },
-    { ...base('mm-9'), tipe_bus_id: 'tb-artic', jenis_bus_id: '', media_id: 'md-ib', tersedia: true },
-    { ...base('mm-10'), tipe_bus_id: 'tb-artic', jenis_bus_id: '', media_id: 'md-va', tersedia: true },
-    { ...base('mm-11'), tipe_bus_id: 'tb-artic', jenis_bus_id: '', media_id: 'md-vd', tersedia: true },
-    { ...base('mm-12'), tipe_bus_id: 'tb-artic', jenis_bus_id: '', media_id: 'md-vl', tersedia: true },
+    { ...base('mm-7'), tipe_bus_id: 'tb-artic', operator_id: '', media_id: 'md-fb', tersedia: true },
+    { ...base('mm-8'), tipe_bus_id: 'tb-artic', operator_id: '', media_id: 'md-ip', tersedia: true },
+    { ...base('mm-9'), tipe_bus_id: 'tb-artic', operator_id: '', media_id: 'md-ib', tersedia: true },
+    { ...base('mm-10'), tipe_bus_id: 'tb-artic', operator_id: '', media_id: 'md-va', tersedia: true },
+    { ...base('mm-11'), tipe_bus_id: 'tb-artic', operator_id: '', media_id: 'md-vd', tersedia: true },
+    { ...base('mm-12'), tipe_bus_id: 'tb-artic', operator_id: '', media_id: 'md-vl', tersedia: true },
     // Default per TipeBus Single Listrik
-    { ...base('mm-13'), tipe_bus_id: 'tb-ev', jenis_bus_id: '', media_id: 'md-fb', tersedia: true },
-    { ...base('mm-14'), tipe_bus_id: 'tb-ev', jenis_bus_id: '', media_id: 'md-ip', tersedia: false },
-    { ...base('mm-15'), tipe_bus_id: 'tb-ev', jenis_bus_id: '', media_id: 'md-ib', tersedia: false },
-    { ...base('mm-16'), tipe_bus_id: 'tb-ev', jenis_bus_id: '', media_id: 'md-va', tersedia: true },
-    { ...base('mm-17'), tipe_bus_id: 'tb-ev', jenis_bus_id: '', media_id: 'md-vd', tersedia: true },
-    { ...base('mm-18'), tipe_bus_id: 'tb-ev', jenis_bus_id: '', media_id: 'md-vl', tersedia: false },
-    // Contoh override JenisBus MYS BYD EV SINGLE mendukung Interior Pembatas
-    { ...base('mm-19'), tipe_bus_id: 'tb-ev', jenis_bus_id: 'jb-mys-ev', media_id: 'md-ip', tersedia: true },
+    { ...base('mm-13'), tipe_bus_id: 'tb-ev', operator_id: '', media_id: 'md-fb', tersedia: true },
+    { ...base('mm-14'), tipe_bus_id: 'tb-ev', operator_id: '', media_id: 'md-ip', tersedia: false },
+    { ...base('mm-15'), tipe_bus_id: 'tb-ev', operator_id: '', media_id: 'md-ib', tersedia: false },
+    { ...base('mm-16'), tipe_bus_id: 'tb-ev', operator_id: '', media_id: 'md-va', tersedia: true },
+    { ...base('mm-17'), tipe_bus_id: 'tb-ev', operator_id: '', media_id: 'md-vd', tersedia: true },
+    { ...base('mm-18'), tipe_bus_id: 'tb-ev', operator_id: '', media_id: 'md-vl', tersedia: false },
+    // Contoh override Operator Mayasari Bakti pada Single Listrik mendukung Interior Pembatas
+    { ...base('mm-19'), tipe_bus_id: 'tb-ev', operator_id: 'op-mys', media_id: 'md-ip', tersedia: true },
   ];
 
   const agency: Agency[] = [
@@ -281,6 +282,7 @@ export async function createInitialDemoState(): Promise<DemoState> {
       brand: 'Bank Jakarta Digital',
       rute_id: 'rt-1',
       tipe_bus_id: 'tb-artic',
+      operator_id: 'op-swakelola',
       media_ids: ['md-fb'],
       jumlah_unit: 2,
       tanggal_awal: '2026-12-05',

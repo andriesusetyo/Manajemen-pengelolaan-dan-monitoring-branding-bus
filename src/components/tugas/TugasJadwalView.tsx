@@ -306,7 +306,7 @@ export const TugasJadwalView: React.FC<TugasJadwalViewProps> = ({
       bo.tipe_bus_id,
       bo.media_ids,
       bo.id,
-      bo.jenis_bus_id
+      bo.operator_id
     ).filter((c) => c.armada.id !== swapTarget.armada_id);
   }, [swapTarget, boMap, master, orders, barisOrders, unitMedia]);
 
@@ -795,7 +795,7 @@ export const TugasJadwalView: React.FC<TugasJadwalViewProps> = ({
                   <option value="">Pilih nomor body...</option>
                   {swapCandidates.map((c) => (
                     <option key={c.armada.id} value={c.armada.id}>
-                      {c.armada.nomor_body} — {c.jenisLabel}
+                      {c.armada.nomor_body} — {c.tipeNama} · {c.operatorNama}
                       {c.conflictExclusive.length > 0 ? ' (Media eksklusif terisi!)' : ''}
                     </option>
                   ))}

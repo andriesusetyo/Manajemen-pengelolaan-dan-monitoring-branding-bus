@@ -20,7 +20,13 @@ export const MatriksMediaEditor: React.FC<MatriksMediaEditorProps> = ({
 }) => {
   const tipeList = useMemo(() => master.TipeBus.filter((t) => t.aktif), [master.TipeBus]);
   const mediaList = useMemo(() => master.Media.filter((m) => m.aktif), [master.Media]);
-  const jenisList = useMemo(() => master.JenisBus.filter((j) => j.aktif), [master.JenisBus]);
+  const operatorList = useMemo(
+    () =>
+      master.Operator.filter((o) => o.aktif).sort((a, b) =>
+        String(a.nama ?? '').localeCompare(String(b.nama ?? ''), 'id')
+      ),
+    [master.Operator]
+  );
 
   const [selectedTipeId, setSelectedTipeId] = useState<string>(tipeList[0]?.id || '');
   const [copySourceId, setCopySourceId] = useState<string>('');
@@ -29,45 +35,44 @@ export const MatriksMediaEditor: React.FC<MatriksMediaEditorProps> = ({
   // Draft lokal menyimpan perubahan sebelum tombol Simpan ditekan
   const [draft, setDraft] = useState<Record<string, boolean>>({});
 
-  const relatedJenis = useMemo(
-    () => jenisList.filter((j) => j.tipe_bus_id === selectedTipeId),
-    [jenisList, selectedTipeId]
-  );
+  const cellKey = (tipeId: string, operatorId: string, mediaId: string) =>
+    `${tipeId}|${operatorId}|${mediaId}`;
 
-  const cellKey = (tipeId: string, jenisId: string, mediaId: string) =>
-    `${tipeId}|${jenisId}|${mediaId}`;
-
-  const getSavedValue = (tipeId: string, jenisId: string, mediaId: string): boolean | undefined => {
+  const getSavedValue = (tipeId: string, operatorId: string, mediaId: string): boolean | undefined => {
     const row = master.MatriksMedia.find(
-      (m) => m.aktif && m.tipe_bus_id === tipeId && (m.jenis_bus_id || '') === jenisId && m.media_id === mediaId
+      (m) =>
+        m.aktif &&
+        m.tipe_bus_id === tipeId &&
+        String(m.operator_id ?? '').trim() === operatorId &&
+        m.media_id === mediaId
     );
     return row ? Boolean(row.tersedia) : undefined;
   };
 
-  const getCellValue = (tipeId: string, jenisId: string, mediaId: string): { checked: boolean; isOverride: boolean } => {
-    const k = cellKey(tipeId, jenisId, mediaId);
+  const getCellValue = (tipeId: string, operatorId: string, mediaId: string): { checked: boolean; isOverride: boolean } => {
+    const k = cellKey(tipeId, operatorId, mediaId);
     const defaultVal =
       draft[cellKey(tipeId, '', mediaId)] !== undefined
         ? draft[cellKey(tipeId, '', mediaId)]
         : getSavedValue(tipeId, '', mediaId) ?? false;
 
-    if (!jenisId) {
+    if (!operatorId) {
       return { checked: defaultVal, isOverride: false };
     }
 
     if (draft[k] !== undefined) {
       return { checked: draft[k], isOverride: true };
     }
-    const savedOverride = getSavedValue(tipeId, jenisId, mediaId);
+    const savedOverride = getSavedValue(tipeId, operatorId, mediaId);
     if (savedOverride !== undefined) {
       return { checked: savedOverride, isOverride: true };
     }
     return { checked: defaultVal, isOverride: false };
   };
 
-  const toggleCell = (tipeId: string, jenisId: string, mediaId: string) => {
-    const current = getCellValue(tipeId, jenisId, mediaId).checked;
-    setDraft((prev) => ({ ...prev, [cellKey(tipeId, jenisId, mediaId)]: !current }));
+  const toggleCell = (tipeId: string, operatorId: string, mediaId: string) => {
+    const current = getCellValue(tipeId, operatorId, mediaId).checked;
+    setDraft((prev) => ({ ...prev, [cellKey(tipeId, operatorId, mediaId)]: !current }));
   };
 
   const handleCheckAll = (checked: boolean) => {
@@ -95,12 +100,12 @@ export const MatriksMediaEditor: React.FC<MatriksMediaEditorProps> = ({
     onNotify('info', `Pengaturan default disalin dari ${srcName}. Klik Simpan Perubahan untuk menerapkan.`);
   };
 
-  const handleResetJenisToDefault = (jenisId: string) => {
+  const handleResetOperatorToDefault = (operatorId: string) => {
     setDraft((prev) => {
       const next = { ...prev };
       for (const m of mediaList) {
         const defVal = getCellValue(selectedTipeId, '', m.id).checked;
-        next[cellKey(selectedTipeId, jenisId, m.id)] = defVal;
+        next[cellKey(selectedTipeId, operatorId, m.id)] = defVal;
       }
       return next;
     });
@@ -110,8 +115,8 @@ export const MatriksMediaEditor: React.FC<MatriksMediaEditorProps> = ({
 
   const handleSave = async () => {
     const entries = Object.entries(draft).map(([k, tersedia]) => {
-      const [tipe_bus_id, jenis_bus_id, media_id] = k.split('|');
-      return { tipe_bus_id, jenis_bus_id, media_id, tersedia };
+      const [tipe_bus_id, operator_id, media_id] = k.split('|');
+      return { tipe_bus_id, operator_id, media_id, tersedia };
     });
     if (entries.length === 0) return;
 
@@ -223,7 +228,7 @@ export const MatriksMediaEditor: React.FC<MatriksMediaEditorProps> = ({
             <thead>
               <tr className="border-b border-slate-200 bg-slate-50/80 text-xs font-semibold text-slate-600">
                 <th className="py-3 px-4 sticky left-0 bg-slate-50 min-w-[210px]">
-                  Cakupan (Default / Jenis Bus)
+                  Cakupan (Default / Operator)
                 </th>
                 {mediaList.map((m) => (
                   <th key={m.id} className="py-3 px-3 text-center min-w-[115px]">
@@ -243,7 +248,7 @@ export const MatriksMediaEditor: React.FC<MatriksMediaEditorProps> = ({
                 <td className="py-3.5 px-4 sticky left-0 bg-[#F5F9FD] font-semibold text-[#0B3A6E]">
                   Default Tipe {tipeList.find((t) => t.id === selectedTipeId)?.nama}
                   <p className="text-[11px] font-normal text-slate-500">
-                    Berlaku bagi semua jenis bus bertipe ini
+                    Berlaku bagi semua operator bertipe ini
                   </p>
                 </td>
                 {mediaList.map((m) => {
@@ -268,24 +273,22 @@ export const MatriksMediaEditor: React.FC<MatriksMediaEditorProps> = ({
                 <td className="py-3 px-3 text-right text-xs text-slate-400">Default</td>
               </tr>
 
-              {/* Baris Override per Jenis Bus */}
-              {relatedJenis.map((j) => {
-                const operatorName =
-                  master.Operator.find((o) => o.id === j.operator_id)?.nama || '-';
+              {/* Baris Override per Operator */}
+              {operatorList.map((op) => {
                 return (
-                  <tr key={j.id} className="hover:bg-slate-50/70">
+                  <tr key={op.id} className="hover:bg-slate-50/70">
                     <td className="py-3 px-4 sticky left-0 bg-white">
-                      <div className="font-medium text-slate-900">{j.label}</div>
-                      <div className="text-[11px] text-slate-500">{operatorName} · Override</div>
+                      <div className="font-medium text-slate-900">{op.nama}</div>
+                      <div className="text-[11px] text-slate-500">Override Operator</div>
                     </td>
                     {mediaList.map((m) => {
-                      const state = getCellValue(selectedTipeId, j.id, m.id);
+                      const state = getCellValue(selectedTipeId, op.id, m.id);
                       return (
                         <td key={m.id} className="py-3 px-3 text-center">
                           <button
                             type="button"
-                            onClick={() => toggleCell(selectedTipeId, j.id, m.id)}
-                            aria-label={`${j.label} - ${m.nama}: ${state.checked ? 'tersedia' : 'tidak tersedia'}`}
+                            onClick={() => toggleCell(selectedTipeId, op.id, m.id)}
+                            aria-label={`${op.nama} - ${m.nama}: ${state.checked ? 'tersedia' : 'tidak tersedia'}`}
                             className={`mx-auto h-9 w-9 rounded-lg border flex items-center justify-center transition-colors ${
                               state.checked
                                 ? state.isOverride
@@ -304,7 +307,7 @@ export const MatriksMediaEditor: React.FC<MatriksMediaEditorProps> = ({
                     <td className="py-3 px-3 text-right">
                       <button
                         type="button"
-                        onClick={() => handleResetJenisToDefault(j.id)}
+                        onClick={() => handleResetOperatorToDefault(op.id)}
                         title="Samakan dengan default tipe bus"
                         className="inline-flex items-center gap-1 text-xs font-medium text-slate-500 hover:text-[#005EA8]"
                       >
@@ -316,10 +319,10 @@ export const MatriksMediaEditor: React.FC<MatriksMediaEditorProps> = ({
                 );
               })}
 
-              {relatedJenis.length === 0 && (
+              {operatorList.length === 0 && (
                 <tr>
                   <td colSpan={mediaList.length + 2} className="py-6 px-4 text-center text-xs text-slate-500">
-                    Belum ada Jenis Bus di bawah tipe ini. Tambahkan di tab Jenis Bus jika butuh penimpaan khusus.
+                    Belum ada Operator aktif. Tambahkan di tab Operator jika butuh penimpaan khusus per operator.
                   </td>
                 </tr>
               )}

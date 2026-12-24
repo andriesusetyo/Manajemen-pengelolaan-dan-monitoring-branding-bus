@@ -11,7 +11,7 @@ interface DraftBaris {
   brand: string;
   rute_id: string;
   tipe_bus_id: string;
-  jenis_bus_id: string;
+  operator_id: string;
   media_ids: string[];
   jumlah_unit: number;
   tanggal_awal: string;
@@ -44,10 +44,9 @@ export const OrderWizardModal: React.FC<OrderWizardModalProps> = ({
   const activeSales = (master.Sales || []).filter((s) => s.aktif);
   const activeRute = master.Rute.filter((r) => r.aktif);
   const activeTipe = master.TipeBus.filter((t) => t.aktif);
-  const activeJenis = master.JenisBus.filter((j) => j.aktif).sort((a, b) =>
-    String(a.label ?? '').localeCompare(String(b.label ?? ''), 'id', { numeric: true })
+  const activeOperator = master.Operator.filter((o) => o.aktif).sort((a, b) =>
+    String(a.nama ?? '').localeCompare(String(b.nama ?? ''), 'id', { numeric: true })
   );
-  const tipeNameMap = new Map(master.TipeBus.map((t) => [t.id, t.nama]));
   const activeMedia = master.Media.filter((m) => m.aktif);
 
   const today = todayWIB();
@@ -68,7 +67,7 @@ export const OrderWizardModal: React.FC<OrderWizardModalProps> = ({
     brand: '',
     rute_id: '',
     tipe_bus_id: '',
-    jenis_bus_id: '',
+    operator_id: '',
     media_ids: [],
     jumlah_unit: 1,
     tanggal_awal: today,
@@ -121,8 +120,8 @@ export const OrderWizardModal: React.FC<OrderWizardModalProps> = ({
   const validateStep2 = () => {
     for (let i = 0; i < lines.length; i++) {
       const l = lines[i];
-      if (!l.brand.trim() || !l.rute_id || !l.tipe_bus_id || l.media_ids.length === 0 || !l.tanggal_awal || !l.tanggal_akhir) {
-        onNotify('error', `Lengkapi semua kolom wajib pada Baris #${i + 1}.`);
+      if (!l.brand.trim() || !l.rute_id || !l.tipe_bus_id || !l.operator_id || l.media_ids.length === 0 || !l.tanggal_awal || !l.tanggal_akhir) {
+        onNotify('error', `Lengkapi semua kolom wajib (termasuk Tipe Bus & Operator) pada Baris #${i + 1}.`);
         return false;
       }
       if (l.tanggal_akhir < l.tanggal_awal) {
@@ -152,7 +151,7 @@ export const OrderWizardModal: React.FC<OrderWizardModalProps> = ({
           brand: l.brand.trim(),
           rute_id: l.rute_id,
           tipe_bus_id: l.tipe_bus_id,
-          jenis_bus_id: l.jenis_bus_id,
+          operator_id: l.operator_id,
           media_ids: l.media_ids,
           jumlah_unit: l.jumlah_unit,
           tanggal_awal: l.tanggal_awal,
@@ -287,11 +286,8 @@ export const OrderWizardModal: React.FC<OrderWizardModalProps> = ({
                   ln.rute_id,
                   ln.tipe_bus_id,
                   ln.media_ids,
-                  ln.jenis_bus_id
+                  ln.operator_id
                 );
-                const jenisOptions = ln.tipe_bus_id
-                  ? activeJenis.filter((j) => j.tipe_bus_id === ln.tipe_bus_id)
-                  : activeJenis;
                 const diminta = ln.jumlah_unit;
                 const tersedia = avail.minTersedia;
                 const kurang = Math.max(0, diminta - tersedia);
@@ -348,20 +344,14 @@ export const OrderWizardModal: React.FC<OrderWizardModalProps> = ({
                         </SearchableSelect>
                       </div>
                       <div className="lg:col-span-2">
-                        <label className="block text-xs font-medium text-slate-700 mb-1">Tipe Bus</label>
+                        <label className="block text-xs font-medium text-slate-700 mb-1">
+                          Tipe Bus <span className="text-red-600">*</span>
+                        </label>
                         <SearchableSelect
                           value={ln.tipe_bus_id}
                           onChange={(e) => {
-                            const nextTipeId = e.target.value;
-                            const keepJenis =
-                              nextTipeId &&
-                              ln.jenis_bus_id &&
-                              activeJenis.some(
-                                (j) => j.id === ln.jenis_bus_id && j.tipe_bus_id === nextTipeId
-                              );
                             updateLine(ln.tempId, {
-                              tipe_bus_id: nextTipeId,
-                              jenis_bus_id: keepJenis ? ln.jenis_bus_id : '',
+                              tipe_bus_id: e.target.value,
                               armada_ids: [],
                             });
                           }}
@@ -374,31 +364,23 @@ export const OrderWizardModal: React.FC<OrderWizardModalProps> = ({
                         </SearchableSelect>
                       </div>
                       <div className="lg:col-span-2">
-                        <label className="block text-xs font-medium text-slate-700 mb-1">Jenis Bus</label>
+                        <label className="block text-xs font-medium text-slate-700 mb-1">
+                          Operator <span className="text-red-600">*</span>
+                        </label>
                         <SearchableSelect
-                          value={ln.jenis_bus_id}
+                          value={ln.operator_id}
                           onChange={(e) => {
-                            const nextJenisId = e.target.value;
-                            const matchedJb = nextJenisId
-                              ? activeJenis.find((j) => j.id === nextJenisId)
-                              : undefined;
                             updateLine(ln.tempId, {
-                              jenis_bus_id: nextJenisId,
-                              tipe_bus_id: matchedJb?.tipe_bus_id || ln.tipe_bus_id,
+                              operator_id: e.target.value,
                               armada_ids: [],
                             });
                           }}
                           className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm min-h-[40px]"
                         >
-                          <option value="">Semua Jenis Bus (sesuai Tipe)</option>
-                          {jenisOptions.map((j) => {
-                            const tNama = tipeNameMap.get(j.tipe_bus_id) || '';
-                            return (
-                              <option key={j.id} value={j.id}>
-                                {ln.tipe_bus_id ? j.label : `${j.label}${tNama ? ` — ${tNama}` : ''}`}
-                              </option>
-                            );
-                          })}
+                          <option value="">Pilih Operator...</option>
+                          {activeOperator.map((o) => (
+                            <option key={o.id} value={o.id}>{o.nama}</option>
+                          ))}
                         </SearchableSelect>
                       </div>
                     </div>
@@ -535,14 +517,11 @@ export const OrderWizardModal: React.FC<OrderWizardModalProps> = ({
               {lines.map((ln, idx) => {
                 const rtKode = master.Rute.find((r) => r.id === ln.rute_id)?.kode_rute || '?';
                 const tpNama = master.TipeBus.find((t) => t.id === ln.tipe_bus_id)?.nama || '?';
-                const jbLabel = ln.jenis_bus_id
-                  ? master.JenisBus.find((j) => j.id === ln.jenis_bus_id)?.label || ''
-                  : '';
+                const opNama = master.Operator.find((o) => o.id === ln.operator_id)?.nama || '?';
                 return (
                   <div key={ln.tempId} className="space-y-2">
                     <h3 className="text-sm font-bold text-slate-900">
-                      Baris #{idx + 1}: {ln.brand} · Rute {rtKode} · {tpNama}
-                      {jbLabel ? ` · ${jbLabel}` : ''} ({ln.jumlah_unit} unit)
+                      Baris #{idx + 1}: {ln.brand} · Rute {rtKode} · {tpNama} · {opNama} ({ln.jumlah_unit} unit)
                     </h3>
                     <BodyNumberPicker
                       master={master}
@@ -550,7 +529,7 @@ export const OrderWizardModal: React.FC<OrderWizardModalProps> = ({
                       barisOrders={barisOrders}
                       unitMedia={unitMedia}
                       tipeBusId={ln.tipe_bus_id}
-                      jenisBusId={ln.jenis_bus_id}
+                      operatorId={ln.operator_id}
                       mediaIds={ln.media_ids}
                       selectedIds={ln.armada_ids}
                       onChange={(nextIds) => updateLine(ln.tempId, { armada_ids: nextIds })}

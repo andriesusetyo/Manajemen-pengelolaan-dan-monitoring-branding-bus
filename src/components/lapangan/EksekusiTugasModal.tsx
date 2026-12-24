@@ -98,8 +98,8 @@ export const EksekusiTugasModal: React.FC<EksekusiTugasModalProps> = ({
   const bo = useMemo(() => barisOrders.find((b) => b.id === tugas.baris_order_id), [barisOrders, tugas.baris_order_id]);
   const order = useMemo(() => (bo ? orders.find((o) => o.id === bo.order_id) : undefined), [orders, bo]);
   const armada = useMemo(() => master.Armada.find((a) => a.id === tugas.armada_id), [master.Armada, tugas.armada_id]);
-  const jenisBus = useMemo(() => (armada ? master.JenisBus.find((j) => j.id === armada.jenis_bus_id) : undefined), [master.JenisBus, armada]);
-  const operator = useMemo(() => (jenisBus ? master.Operator.find((o) => o.id === jenisBus.operator_id) : undefined), [master.Operator, jenisBus]);
+  const tipeBus = useMemo(() => (armada ? master.TipeBus.find((t) => t.id === armada.tipe_bus_id) : undefined), [master.TipeBus, armada]);
+  const operator = useMemo(() => (armada ? master.Operator.find((o) => o.id === armada.operator_id) : undefined), [master.Operator, armada]);
   const rute = useMemo(() => (bo ? master.Rute.find((r) => r.id === bo.rute_id) : undefined), [master.Rute, bo]);
   const agency = useMemo(() => (order ? master.Agency.find((a) => a.id === order.agency_id) : undefined), [master.Agency, order]);
   const depoNama = useMemo(
@@ -645,7 +645,7 @@ export const EksekusiTugasModal: React.FC<EksekusiTugasModalProps> = ({
         agencyNama: agency?.nama || '-',
         brand: bo?.brand || '-',
         nomorBody: armada?.nomor_body || '-',
-        jenisBusLabel: jenisBus?.label || '-',
+        jenisBusLabel: tipeBus?.nama || '-',
         operatorNama: operator?.nama || '-',
         ruteLabel: rute ? `${rute.kode_rute} — ${rute.nama_rute}` : '-',
         mediaLabel,
@@ -710,7 +710,7 @@ export const EksekusiTugasModal: React.FC<EksekusiTugasModalProps> = ({
           agencyNama: agency?.nama || '-',
           brand: bo?.brand || '-',
           nomorBody: armada?.nomor_body || '-',
-          jenisBusLabel: jenisBus?.label || '-',
+          jenisBusLabel: tipeBus?.nama || '-',
           operatorNama: operator?.nama || '-',
           ruteLabel: rute ? `${rute.kode_rute} — ${rute.nama_rute}` : '-',
           mediaLabel,

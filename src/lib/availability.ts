@@ -29,21 +29,22 @@ export function todayWIB(): string {
 }
 
 /**
- * Mengecek apakah sebuah JenisBus (di bawah TipeBus tertentu) mendukung media tertentu
- * menurut MatriksMedia. Baris dengan jenis_bus_id menimpa default tipe_bus_id.
+ * Mengecek apakah sebuah pasangan (TipeBus, Operator) mendukung media tertentu
+ * menurut MatriksMedia. Baris dengan operator_id menimpa default tipe_bus_id (operator_id kosong).
  */
 export function isMediaSupported(
   master: MasterDataMap,
   tipeBusId: string,
-  jenisBusId: string,
+  operatorId: string,
   mediaId: string
 ): boolean {
-  if (jenisBusId) {
+  const opId = String(operatorId ?? '').trim();
+  if (opId) {
     const override = master.MatriksMedia.find(
       (m) =>
         m.aktif &&
         m.tipe_bus_id === tipeBusId &&
-        m.jenis_bus_id === jenisBusId &&
+        String(m.operator_id ?? '').trim() === opId &&
         m.media_id === mediaId
     );
     if (override) return Boolean(override.tersedia);
@@ -53,7 +54,7 @@ export function isMediaSupported(
     (m) =>
       m.aktif &&
       m.tipe_bus_id === tipeBusId &&
-      !m.jenis_bus_id &&
+      !String(m.operator_id ?? '').trim() &&
       m.media_id === mediaId
   );
   return fallback ? Boolean(fallback.tersedia) : false;
@@ -80,8 +81,8 @@ export function isPairedTransitionChild(
 }
 
 /**
- * Hitung ketersediaan per (rute_id, tipe_bus_id, media_id) dan opsional jenis_bus_id:
- * kuota Renop yang mendukung media - jumlah UnitMedia yang sedang menempati media itu di rute+tipe(+jenis) tsb.
+ * Hitung ketersediaan per (rute_id, tipe_bus_id, media_id) dan opsional operator_id:
+ * kuota Renop yang mendukung media - jumlah UnitMedia yang sedang menempati media itu di rute+tipe(+operator) tsb.
  */
 export function calcAvailability(
   master: MasterDataMap,
@@ -90,24 +91,21 @@ export function calcAvailability(
   ruteId: string,
   tipeBusId: string,
   mediaId: string,
-  jenisBusId?: string
+  operatorId?: string
 ): { totalRenop: number; terisi: number; tersedia: number } {
-  const targetJenisId = String(jenisBusId ?? '').trim();
-  const jenisToTipe = new Map(master.JenisBus.map((j) => [j.id, j.tipe_bus_id]));
-  const armadaJenisMap = targetJenisId
-    ? new Map(master.Armada.map((a) => [a.id, String(a.jenis_bus_id ?? '').trim()]))
-    : null;
+  const targetOpId = String(operatorId ?? '').trim();
+  const armadaOpMap = new Map(
+    master.Armada.map((a) => [a.id, String(a.operator_id ?? '').trim()])
+  );
   const unitById = new Map(unitMedia.map((u) => [u.id, u]));
 
   let totalRenop = 0;
   for (const rn of master.Renop) {
     if (!rn.aktif || String(rn.rute_id ?? '').trim() !== ruteId) continue;
-    const rnJenisId = String(rn.jenis_bus_id ?? '').trim();
-    const effectiveTipeId =
-      String(rn.tipe_bus_id ?? '').trim() || (rnJenisId ? jenisToTipe.get(rnJenisId) || '' : '');
-    if (effectiveTipeId !== tipeBusId) continue;
-    if (targetJenisId && rnJenisId !== targetJenisId) continue;
-    if (!isMediaSupported(master, tipeBusId, rnJenisId, mediaId)) continue;
+    if (String(rn.tipe_bus_id ?? '').trim() !== tipeBusId) continue;
+    const rnOpId = String(rn.operator_id ?? '').trim();
+    if (targetOpId && rnOpId !== targetOpId) continue;
+    if (!isMediaSupported(master, tipeBusId, rnOpId, mediaId)) continue;
     totalRenop += Number(rn.jumlah || 0);
   }
 
@@ -125,10 +123,10 @@ export function calcAvailability(
     if (isPairedTransitionChild(um, unitById)) continue;
     const bo = barisMatchMap.get(um.baris_order_id);
     if (!bo) continue;
-    if (targetJenisId) {
-      const effectiveJenisId =
-        armadaJenisMap?.get(um.armada_id) || String(bo.jenis_bus_id ?? '').trim();
-      if (effectiveJenisId !== targetJenisId) continue;
+    if (targetOpId) {
+      const effectiveOpId =
+        armadaOpMap.get(um.armada_id) || String(bo.operator_id ?? '').trim();
+      if (effectiveOpId !== targetOpId) continue;
     }
     terisi += 1;
   }
@@ -151,14 +149,14 @@ export function calcComboAvailability(
   ruteId: string,
   tipeBusId: string,
   mediaIds: string[],
-  jenisBusId?: string
+  operatorId?: string
 ): {
   perMedia: Array<{ mediaId: string; nama: string; totalRenop: number; terisi: number; tersedia: number }>;
   minTersedia: number;
 } {
   const perMedia = mediaIds.map((mediaId) => {
     const media = master.Media.find((m) => m.id === mediaId);
-    const av = calcAvailability(master, barisOrders, unitMedia, ruteId, tipeBusId, mediaId, jenisBusId);
+    const av = calcAvailability(master, barisOrders, unitMedia, ruteId, tipeBusId, mediaId, operatorId);
     return {
       mediaId,
       nama: media?.nama || mediaId,
@@ -172,7 +170,7 @@ export function calcComboAvailability(
 
 export interface ArmadaCandidate {
   armada: Armada;
-  jenisLabel: string;
+  tipeNama: string;
   operatorNama: string;
   supported: boolean;
   conflictExclusive: Array<{ mediaNama: string; brand: string; noOrder: string; status: UnitMediaStatus }>;
@@ -180,7 +178,7 @@ export interface ArmadaCandidate {
 }
 
 /**
- * Menghasilkan daftar kandidat nomor body untuk sebuah TipeBus (dan opsional JenisBus) & daftar media.
+ * Menghasilkan daftar kandidat nomor body untuk sebuah TipeBus (dan opsional Operator) & daftar media.
  * Bus yang sudah terisi media eksklusif tetap dikembalikan dengan peringatan (conflictExclusive).
  */
 export function getArmadaCandidates(
@@ -191,10 +189,10 @@ export function getArmadaCandidates(
   tipeBusId: string,
   mediaIds: string[],
   excludeBarisOrderId?: string,
-  jenisBusId?: string
+  operatorId?: string
 ): ArmadaCandidate[] {
-  const targetJenisId = String(jenisBusId ?? '').trim();
-  const jenisMap = new Map(master.JenisBus.filter((j) => j.aktif).map((j) => [j.id, j]));
+  const targetOpId = String(operatorId ?? '').trim();
+  const tipeMap = new Map(master.TipeBus.map((t) => [t.id, t.nama]));
   const opMap = new Map(master.Operator.map((o) => [o.id, o.nama]));
   const mediaMap = new Map(master.Media.map((m) => [m.id, m]));
   const boMap = new Map(barisOrders.map((b) => [b.id, b]));
@@ -202,16 +200,15 @@ export function getArmadaCandidates(
 
   return master.Armada.filter((a) => a.aktif)
     .filter((a) => {
-      const jb = jenisMap.get(a.jenis_bus_id);
-      if (!jb || jb.tipe_bus_id !== tipeBusId) return false;
-      if (targetJenisId && jb.id !== targetJenisId) return false;
+      if (String(a.tipe_bus_id ?? '').trim() !== tipeBusId) return false;
+      if (targetOpId && String(a.operator_id ?? '').trim() !== targetOpId) return false;
       return true;
     })
     .map((a) => {
-      const jb = jenisMap.get(a.jenis_bus_id)!;
+      const opId = String(a.operator_id ?? '').trim();
       const supported =
         mediaIds.length === 0 ||
-        mediaIds.every((mid) => isMediaSupported(master, tipeBusId, jb.id, mid));
+        mediaIds.every((mid) => isMediaSupported(master, tipeBusId, opId, mid));
 
       const occupiedOnBus = unitMedia.filter(
         (u) =>
@@ -247,8 +244,8 @@ export function getArmadaCandidates(
 
       return {
         armada: a,
-        jenisLabel: jb.label,
-        operatorNama: opMap.get(jb.operator_id) || '-',
+        tipeNama: tipeMap.get(a.tipe_bus_id) || '-',
+        operatorNama: opMap.get(opId) || '-',
         supported,
         conflictExclusive,
         activeBrands,

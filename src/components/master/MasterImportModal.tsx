@@ -27,8 +27,6 @@ interface ParsedRow {
   data: Record<string, unknown>;
   error: string;
   label: string;
-  mappedFromTipe?: boolean;
-  mappedPair?: string;
 }
 
 const VALID_ALASAN_KATEGORI: AlasanKategori[] = [
@@ -42,12 +40,12 @@ const VALID_ALASAN_KATEGORI: AlasanKategori[] = [
 ];
 
 const TARGET_DISPLAY_LABEL: Record<MasterEntityName, string> = {
-  Armada: 'Armada & Jenis Bus',
+  Armada: 'Armada',
   Rute: 'Rute',
   Renop: 'Renop',
   Operator: 'Operator',
   TipeBus: 'Tipe Bus',
-  JenisBus: 'Jenis Bus (Ref)',
+  JenisBus: 'Jenis Bus (Arsip)',
   Media: 'Media',
   MatriksMedia: 'Matriks Media',
   Agency: 'Agency / Mitra',
@@ -59,14 +57,14 @@ const TARGET_DISPLAY_LABEL: Record<MasterEntityName, string> = {
 };
 
 const TEMPLATE_HEADERS: Record<MasterEntityName, string[]> = {
-  Armada: ['nomor_body', 'tipe_bus', 'jenis_bus', 'operator'],
+  Armada: ['nomor_body', 'tipe_bus', 'operator'],
   JenisBus: ['label', 'tipe_bus', 'operator'],
   Rute: ['kode_rute', 'nama_rute', 'layanan'],
-  Renop: ['kode_rute', 'jenis_bus', 'tipe_bus', 'jumlah'],
+  Renop: ['kode_rute', 'tipe_bus', 'operator', 'jumlah'],
   Operator: ['nama'],
   TipeBus: ['nama'],
   Media: ['nama', 'kategori', 'eksklusif'],
-  MatriksMedia: ['tipe_bus', 'jenis_bus', 'media', 'tersedia'],
+  MatriksMedia: ['tipe_bus', 'operator', 'media', 'tersedia'],
   Agency: ['nama', 'pic', 'telepon', 'alamat'],
   Sales: ['nama', 'nik', 'telepon'],
   DepoPool: ['nama'],
@@ -77,7 +75,6 @@ const TEMPLATE_HEADERS: Record<MasterEntityName, string[]> = {
 
 const LEGACY_BATCH_SUPPORTED = new Set<MasterEntityName>([
   'Armada',
-  'JenisBus',
   'Rute',
   'Renop',
   'Agency',
@@ -170,7 +167,6 @@ export const MasterImportModal: React.FC<MasterImportModalProps> = ({
   const handleDownloadTemplate = () => {
     const headers = TEMPLATE_HEADERS[target];
     const activeRutes = master.Rute.filter((r) => r.aktif);
-    const activeJenis = master.JenisBus.filter((j) => j.aktif);
     const activeTipes = master.TipeBus.filter((t) => t.aktif);
     const activeOps = master.Operator.filter((o) => o.aktif);
     const activeMedia = master.Media.filter((m) => m.aktif);
@@ -180,13 +176,11 @@ export const MasterImportModal: React.FC<MasterImportModalProps> = ({
         [
           'MYS 210103',
           activeTipes[0]?.nama || 'Maxi',
-          activeJenis[0]?.label || 'MYS MAXI 100',
           activeOps[1]?.nama || activeOps[0]?.nama || 'Mayasari Bakti',
         ],
         [
           'TJ-230303',
           activeTipes[1]?.nama || activeTipes[0]?.nama || 'Artic',
-          activeJenis[1]?.label || activeJenis[0]?.label || 'SWAKELOLA SCANIA ARTIC',
           activeOps[0]?.nama || 'Swakelola',
         ],
       ],
@@ -195,20 +189,14 @@ export const MasterImportModal: React.FC<MasterImportModalProps> = ({
       ],
       Rute: [['6', 'Ragunan — Galunggung', 'BRT']],
       Renop:
-        activeRutes.length > 0 && (activeJenis.length > 0 || activeTipes.length > 0)
-          ? activeRutes.slice(0, 3).map((r, i) => {
-              const sampleJenis = activeJenis.length > 0 ? activeJenis[i % activeJenis.length] : undefined;
-              const sampleTipe = sampleJenis
-                ? master.TipeBus.find((t) => t.id === sampleJenis.tipe_bus_id)
-                : activeTipes[i % activeTipes.length];
-              return [
-                r.kode_rute,
-                sampleJenis?.label || '',
-                sampleTipe?.nama || '',
-                String(i === 0 ? 3 : 2),
-              ];
-            })
-          : [['1', '', 'Maxi', '3']],
+        activeRutes.length > 0 && activeTipes.length > 0 && activeOps.length > 0
+          ? activeRutes.slice(0, 3).map((r, i) => [
+              r.kode_rute,
+              activeTipes[i % activeTipes.length].nama,
+              activeOps[i % activeOps.length].nama,
+              String(i === 0 ? 3 : 2),
+            ])
+          : [['1', 'Maxi', 'Mayasari Bakti', '3']],
       Operator: [['Swakelola'], ['Mayasari Bakti']],
       TipeBus: [['Maxi'], ['Artic']],
       Media: [
@@ -219,8 +207,8 @@ export const MasterImportModal: React.FC<MasterImportModalProps> = ({
         activeTipes.length > 0 && activeMedia.length > 0
           ? [
               [activeTipes[0].nama, '', activeMedia[0].nama, 'YA'],
-              ...(activeJenis[0] && activeJenis[0].tipe_bus_id === activeTipes[0].id
-                ? [[activeTipes[0].nama, activeJenis[0].label, activeMedia[0].nama, 'YA']]
+              ...(activeOps[0]
+                ? [[activeTipes[0].nama, activeOps[0].nama, activeMedia[0].nama, 'YA']]
                 : []),
             ]
           : [['Maxi', '', 'Full Body', 'YA']],
@@ -246,9 +234,6 @@ export const MasterImportModal: React.FC<MasterImportModalProps> = ({
     const wb = XLSX.utils.book_new();
     XLSX.utils.book_append_sheet(wb, ws, target.slice(0, 31));
 
-    const tipeMap = new Map(master.TipeBus.map((t) => [t.id, t.nama]));
-    const opMap = new Map(master.Operator.map((o) => [o.id, o.nama]));
-
     if (target === 'Renop') {
       XLSX.utils.book_append_sheet(
         wb,
@@ -265,15 +250,12 @@ export const MasterImportModal: React.FC<MasterImportModalProps> = ({
       );
       XLSX.utils.book_append_sheet(
         wb,
-        XLSX.utils.aoa_to_sheet([
-          ['jenis_bus', 'tipe_bus', 'operator'],
-          ...activeJenis.map((j) => [j.label, tipeMap.get(j.tipe_bus_id) || '', opMap.get(j.operator_id) || '']),
-        ]),
-        'Referensi_JenisBus'
+        XLSX.utils.aoa_to_sheet([['operator'], ...activeOps.map((o) => [o.nama])]),
+        'Referensi_Operator'
       );
     }
 
-    if (target === 'JenisBus') {
+    if (target === 'Armada') {
       XLSX.utils.book_append_sheet(
         wb,
         XLSX.utils.aoa_to_sheet([['tipe_bus'], ...activeTipes.map((t) => [t.nama])]),
@@ -294,11 +276,8 @@ export const MasterImportModal: React.FC<MasterImportModalProps> = ({
       );
       XLSX.utils.book_append_sheet(
         wb,
-        XLSX.utils.aoa_to_sheet([
-          ['jenis_bus', 'tipe_bus', 'operator'],
-          ...activeJenis.map((j) => [j.label, tipeMap.get(j.tipe_bus_id) || '', opMap.get(j.operator_id) || '']),
-        ]),
-        'Referensi_JenisBus'
+        XLSX.utils.aoa_to_sheet([['operator'], ...activeOps.map((o) => [o.nama])]),
+        'Referensi_Operator'
       );
       XLSX.utils.book_append_sheet(
         wb,
@@ -379,39 +358,25 @@ export const MasterImportModal: React.FC<MasterImportModalProps> = ({
         .map((raw, idx) => ({ raw, rowNum: idx + 2 }))
         .filter(({ raw }) => Object.values(raw).some((val) => normalizeText(val) !== ''));
 
-      const tipeMapLower = new Map(master.TipeBus.map((t) => [t.id, normalizeText(t.nama).toLowerCase()]));
-      const opMapLower = new Map(master.Operator.map((o) => [o.id, normalizeText(o.nama).toLowerCase()]));
-
       const out: ParsedRow[] = indexedRawRows.map(({ raw, rowNum }) => {
         if (target === 'Armada') {
           const nomor_body = getField(raw, ['nomorbody', 'nobody', 'nobus', 'body']);
-          let tipeNama = getField(raw, ['tipebus', 'tipe', 'type']);
-          const jenisLabel = getField(raw, ['jenisbus', 'jenis', 'tipejenis', 'label']);
-          let opNama = getField(raw, ['operator', 'namaoperator']);
-
-          const existingByLabel = jenisLabel
-            ? master.JenisBus.find((j) => j.aktif && normalizeText(j.label).toLowerCase() === jenisLabel.toLowerCase())
-            : undefined;
-          if (!tipeNama && !opNama && existingByLabel) {
-            tipeNama = master.TipeBus.find((t) => t.id === existingByLabel.tipe_bus_id)?.nama || '';
-            opNama = master.Operator.find((o) => o.id === existingByLabel.operator_id)?.nama || '';
-          }
+          const tipeNama = getField(raw, ['tipebus', 'tipe', 'type']);
+          const opNama = getField(raw, ['operator', 'namaoperator']);
 
           let err = '';
           if (!nomor_body) err = 'No body kosong';
-          else if (!jenisLabel) err = 'Jenis bus kosong';
           else if (!tipeNama) err = 'Tipe bus kosong';
           else if (!opNama) err = 'Operator kosong';
 
           return {
             rowNum,
-            label: `${nomor_body || '-'} · ${tipeNama || '-'} · ${jenisLabel || '-'} · ${opNama || '-'}`,
+            label: `${nomor_body || '-'} · ${tipeNama || '-'} · ${opNama || '-'}`,
             error: err,
             data: {
               nomor_body,
               nomor_body_norm: normalizeNomorBody(nomor_body),
               tipe_nama: tipeNama,
-              jenis_label: jenisLabel,
               operator_nama: opNama,
             },
           };
@@ -512,35 +477,30 @@ export const MasterImportModal: React.FC<MasterImportModalProps> = ({
 
         if (target === 'MatriksMedia') {
           const tipeNama = getField(raw, ['tipebus', 'tipe', 'type']);
-          const jenisLabel = getField(raw, ['jenisbus', 'namajenisbus', 'label', 'jenis']);
+          const opNama = getField(raw, ['operator', 'namaoperator', 'operatornama']);
           const mediaNama = getField(raw, ['media', 'namamedia', 'jenismedia']);
           const tersediaRaw = getField(raw, ['tersedia', 'status', 'aktif', 'value']);
           const tersediaParsed = parseBoolYesNo(tersediaRaw);
 
           const tb = master.TipeBus.find((t) => t.aktif && normalizeText(t.nama).toLowerCase() === tipeNama.toLowerCase());
-          const jb = jenisLabel
-            ? master.JenisBus.find(
-                (j) =>
-                  j.aktif &&
-                  normalizeText(j.label).toLowerCase() === jenisLabel.toLowerCase() &&
-                  (!tb || j.tipe_bus_id === tb.id)
-              )
+          const op = opNama
+            ? master.Operator.find((o) => o.aktif && normalizeText(o.nama).toLowerCase() === opNama.toLowerCase())
             : undefined;
           const md = master.Media.find((m) => m.aktif && normalizeText(m.nama).toLowerCase() === mediaNama.toLowerCase());
 
           let err = '';
           if (!tb) err = `Tipe bus "${tipeNama}" tidak ditemukan`;
-          else if (jenisLabel && !jb) err = `Jenis bus "${jenisLabel}" tidak ditemukan pada tipe ${tb.nama}`;
+          else if (opNama && !op) err = `Operator "${opNama}" tidak ditemukan`;
           else if (!md) err = `Media "${mediaNama}" tidak ditemukan`;
           else if (tersediaParsed === null) err = 'Kolom tersedia wajib diisi YA atau TIDAK';
 
           return {
             rowNum,
-            label: `${tb?.nama || tipeNama || '-'}${jenisLabel ? ` · ${jb?.label || jenisLabel}` : ' (Default Tipe)'} · ${md?.nama || mediaNama || '-'} = ${tersediaParsed ? 'YA' : 'TIDAK'}`,
+            label: `${tb?.nama || tipeNama || '-'}${opNama ? ` · ${op?.nama || opNama}` : ' (Default Tipe)'} · ${md?.nama || mediaNama || '-'} = ${tersediaParsed ? 'YA' : 'TIDAK'}`,
             error: err,
             data: {
               tipe_bus_id: tb?.id || '',
-              jenis_bus_id: jb?.id || '',
+              operator_id: op?.id || '',
               media_id: md?.id || '',
               tersedia: Boolean(tersediaParsed),
             },
@@ -608,14 +568,12 @@ export const MasterImportModal: React.FC<MasterImportModalProps> = ({
         const rawKodeRute = getField(raw, ['koderute', 'rutekode', 'rute', 'kode', 'koridor', 'norute', 'trayek']);
         const kodeRuteClean = rawKodeRute.split(/\s*[—–]\s*/)[0].trim();
         const kodeRute = kodeRuteClean.toUpperCase();
-        const jenisLabel = getField(raw, ['jenisbus', 'namajenisbus', 'jenisarmada', 'labeljenisbus', 'label', 'jenis', 'tipejenis']);
         const tipeNama = getField(raw, ['tipebus', 'tipe', 'type']);
-        const opNama = getField(raw, ['operator', 'namaoperator']);
+        const opNama = getField(raw, ['operator', 'namaoperator', 'operatornama']);
         const jumlahStr = getField(raw, ['jumlah', 'jumlahunit', 'jumlahbus', 'jml', 'kuota', 'qty', 'qtyunit', 'unit', 'total', 'renop']);
         const jumlah = parseNumericQty(jumlahStr);
 
         const normRuteCode = normalizeText(kodeRute).toUpperCase();
-        const normJenisLabel = normalizeText(jenisLabel).toLowerCase();
         const normTipe = normalizeText(tipeNama).toLowerCase();
         const normOp = normalizeText(opNama).toLowerCase();
 
@@ -631,80 +589,19 @@ export const MasterImportModal: React.FC<MasterImportModalProps> = ({
             : undefined;
         const rt = rtActive || rtByName;
 
-        const matchTipe = (t: (typeof master.TipeBus)[number], targetLower: string) =>
-          normalizeText(t.nama).toLowerCase() === targetLower;
+        const tbActive = normTipe
+          ? master.TipeBus.find((t) => t.aktif && normalizeText(t.nama).toLowerCase() === normTipe)
+          : undefined;
+        const tbInactive = !tbActive && normTipe
+          ? master.TipeBus.find((t) => !t.aktif && normalizeText(t.nama).toLowerCase() === normTipe)
+          : undefined;
 
-        const matchJenis = (j: (typeof master.JenisBus)[number], targetTipeId?: string) => {
-          if (!normJenisLabel) return false;
-          if (normalizeText(j.label).toLowerCase() !== normJenisLabel) return false;
-          if (targetTipeId && j.tipe_bus_id !== targetTipeId) return false;
-          if (normTipe && !targetTipeId && tipeMapLower.get(j.tipe_bus_id) !== normTipe) return false;
-          if (normOp && opMapLower.get(j.operator_id) !== normOp) return false;
-          return true;
-        };
-
-        let resolvedTipe: (typeof master.TipeBus)[number] | undefined;
-        let resolvedJenis: (typeof master.JenisBus)[number] | undefined;
-        let mappedFromTipe = false;
-        let mappedPair: string | undefined;
-        let refErr = '';
-
-        if (normTipe) {
-          const tbActive = master.TipeBus.find((t) => t.aktif && matchTipe(t, normTipe));
-          const tbInactive = !tbActive ? master.TipeBus.find((t) => !t.aktif && matchTipe(t, normTipe)) : undefined;
-          if (!tbActive) {
-            refErr = tbInactive
-              ? `Tipe bus "${tipeNama}" nonaktif — aktifkan di tab Tipe Bus terlebih dahulu`
-              : `Tipe bus "${tipeNama}" tidak ditemukan di Master Tipe Bus`;
-          } else {
-            resolvedTipe = tbActive;
-            if (normJenisLabel) {
-              const jbActive = master.JenisBus.find((j) => j.aktif && matchJenis(j, tbActive.id));
-              const jbInactive = !jbActive
-                ? master.JenisBus.find((j) => !j.aktif && matchJenis(j, tbActive.id))
-                : undefined;
-              if (jbActive) {
-                resolvedJenis = jbActive;
-              } else if (jbInactive) {
-                refErr = `Jenis bus "${jenisLabel}" nonaktif pada tipe ${tbActive.nama} — aktifkan di tab Jenis Bus (Ref)`;
-              } else {
-                // Jika file lama mengisi nilai yang sama di kolom tipe_bus dan jenis_bus (mis. keduanya "Maxi")
-                if (normJenisLabel === normTipe) {
-                  resolvedJenis = undefined;
-                } else {
-                  refErr = `Jenis bus "${jenisLabel}" tidak ditemukan pada tipe ${tbActive.nama}${opNama ? ` (operator ${opNama})` : ''}`;
-                }
-              }
-            }
-          }
-        } else if (normJenisLabel) {
-          // Kompatibilitas file lama tanpa kolom tipe_bus:
-          // Prioritas 1: cocokkan ke label Jenis Bus -> otomatis isi tipe_bus_id dari relasinya
-          const jbActive = master.JenisBus.find((j) => j.aktif && matchJenis(j));
-          const jbInactive = !jbActive ? master.JenisBus.find((j) => !j.aktif && matchJenis(j)) : undefined;
-          if (jbActive) {
-            resolvedJenis = jbActive;
-            resolvedTipe = master.TipeBus.find((t) => t.id === jbActive.tipe_bus_id);
-          } else if (jbInactive) {
-            refErr = `Jenis bus "${jenisLabel}" nonaktif — aktifkan di tab Jenis Bus (Ref) terlebih dahulu`;
-          } else {
-            // Prioritas 2: cocokkan langsung ke nama Tipe Bus (mis. "Single Listrik", "Single", "Maxi", "Articulated")
-            const tbActive = master.TipeBus.find((t) => t.aktif && matchTipe(t, normJenisLabel));
-            const tbInactive = !tbActive
-              ? master.TipeBus.find((t) => !t.aktif && matchTipe(t, normJenisLabel))
-              : undefined;
-            if (tbActive) {
-              resolvedTipe = tbActive;
-              resolvedJenis = undefined;
-              mappedFromTipe = true;
-              mappedPair = `${tbActive.nama} (Default Tipe)`;
-            } else if (tbInactive) {
-              refErr = `Tipe bus "${tbInactive.nama}" nonaktif — aktifkan di tab Tipe Bus terlebih dahulu`;
-            } else {
-              refErr = `Tipe / Jenis bus "${jenisLabel}"${opNama ? ` (${opNama})` : ''} tidak ditemukan di Master Tipe Bus maupun Jenis Bus`;
-            }
-          }
-        }
+        const opActive = normOp
+          ? master.Operator.find((o) => o.aktif && normalizeText(o.nama).toLowerCase() === normOp)
+          : undefined;
+        const opInactive = !opActive && normOp
+          ? master.Operator.find((o) => !o.aktif && normalizeText(o.nama).toLowerCase() === normOp)
+          : undefined;
 
         let err = '';
         if (!kodeRute) err = 'Kolom kode_rute kosong atau tidak terbaca';
@@ -712,28 +609,27 @@ export const MasterImportModal: React.FC<MasterImportModalProps> = ({
           err = rtInactive
             ? `Kode rute "${kodeRute}" nonaktif — aktifkan di tab Rute terlebih dahulu`
             : `Kode rute "${kodeRute}" tidak ditemukan di Master Rute`;
-        } else if (!jenisLabel && !tipeNama) err = 'Kolom jenis_bus / tipe_bus kosong atau tidak terbaca';
-        else if (refErr) err = refErr;
-        else if (!resolvedTipe) err = `Tipe bus untuk "${jenisLabel || tipeNama}" tidak ditemukan`;
-        else if (jumlah === null) err = 'Kolom jumlah kosong';
+        } else if (!tipeNama) err = 'Kolom tipe_bus kosong';
+        else if (!tbActive) {
+          err = tbInactive
+            ? `Tipe bus "${tipeNama}" nonaktif — aktifkan di tab Tipe Bus terlebih dahulu`
+            : `Tipe bus "${tipeNama}" tidak ditemukan di Master Tipe Bus`;
+        } else if (!opNama) err = 'Kolom operator kosong';
+        else if (!opActive) {
+          err = opInactive
+            ? `Operator "${opNama}" nonaktif — aktifkan di tab Operator terlebih dahulu`
+            : `Operator "${opNama}" tidak ditemukan di Master Operator`;
+        } else if (jumlah === null) err = 'Kolom jumlah kosong';
         else if (isNaN(jumlah) || jumlah < 0) err = `Jumlah "${jumlahStr}" harus angka >= 0`;
-
-        const busDisplay = resolvedTipe
-          ? resolvedJenis
-            ? `${resolvedJenis.label} · ${resolvedTipe.nama}`
-            : `Default Tipe · ${resolvedTipe.nama}`
-          : jenisLabel || tipeNama || '-';
 
         return {
           rowNum,
-          label: `Rute ${rt?.kode_rute || kodeRute || '-'} · ${busDisplay} : ${jumlahStr || '-'} unit`,
+          label: `Rute ${rt?.kode_rute || kodeRute || '-'} · ${tbActive?.nama || tipeNama || '-'} · ${opActive?.nama || opNama || '-'} : ${jumlahStr || '-'} unit`,
           error: err,
-          mappedFromTipe,
-          mappedPair,
           data: {
             rute_id: rt?.id || '',
-            tipe_bus_id: resolvedTipe?.id || '',
-            jenis_bus_id: resolvedJenis?.id || '',
+            tipe_bus_id: tbActive?.id || '',
+            operator_id: opActive?.id || '',
             jumlah: jumlah !== null && !isNaN(jumlah) ? Math.round(jumlah) : 0,
           },
         };
@@ -753,28 +649,13 @@ export const MasterImportModal: React.FC<MasterImportModalProps> = ({
   const validRows = parsed.filter((p) => !p.error);
   const errorRows = parsed.filter((p) => p.error);
 
-  const renopTipeMappings = useMemo(() => {
-    if (target !== 'Renop' || parsed.length === 0) return { count: 0, pairs: [] as string[] };
-    const mapped = parsed.filter((p) => !p.error && p.mappedFromTipe);
-    const pairs = Array.from(new Set(mapped.map((p) => p.mappedPair).filter((x): x is string => Boolean(x))));
-    return { count: mapped.length, pairs };
-  }, [target, parsed]);
-
   const armadaNewRefs = useMemo(() => {
     if (target !== 'Armada' || validRows.length === 0) return [];
     const tipeSet = new Set(master.TipeBus.map((t) => t.nama.trim().toLowerCase()));
     const opSet = new Set(master.Operator.map((o) => o.nama.trim().toLowerCase()));
-    const jenisKeySet = new Set(
-      master.JenisBus.map((j) => {
-        const t = (master.TipeBus.find((x) => x.id === j.tipe_bus_id)?.nama || '').trim().toLowerCase();
-        const o = (master.Operator.find((x) => x.id === j.operator_id)?.nama || '').trim().toLowerCase();
-        return `${j.label.trim().toLowerCase()}|${t}|${o}`;
-      })
-    );
     const items = new Set<string>();
     for (const v of validRows) {
       const tipeNama = String(v.data.tipe_nama || '').trim();
-      const jenisLabel = String(v.data.jenis_label || '').trim();
       const opNama = String(v.data.operator_nama || '').trim();
       if (tipeNama && !tipeSet.has(tipeNama.toLowerCase())) {
         items.add(`Tipe Bus: ${tipeNama}`);
@@ -782,81 +663,72 @@ export const MasterImportModal: React.FC<MasterImportModalProps> = ({
       if (opNama && !opSet.has(opNama.toLowerCase())) {
         items.add(`Operator: ${opNama}`);
       }
-      const key = `${jenisLabel.toLowerCase()}|${tipeNama.toLowerCase()}|${opNama.toLowerCase()}`;
-      if (jenisLabel && !jenisKeySet.has(key)) {
-        items.add(`Jenis Bus: ${jenisLabel} (${tipeNama} · ${opNama})`);
-      }
     }
     return Array.from(items);
-  }, [target, validRows, master.TipeBus, master.Operator, master.JenisBus]);
+  }, [target, validRows, master.TipeBus, master.Operator]);
 
   const renopSummary = useMemo(() => {
     if (target !== 'Renop' || parsed.length === 0) return null;
-    const jenisToTipe = new Map(master.JenisBus.map((j) => [j.id, j.tipe_bus_id]));
     const oldMap = new Map<string, number>();
     for (const r of master.Renop.filter((x) => x.aktif)) {
       const ruteId = String(r.rute_id ?? '').trim();
-      const jenisId = String(r.jenis_bus_id ?? '').trim();
-      const tipeId = String(r.tipe_bus_id ?? '').trim() || (jenisId ? jenisToTipe.get(jenisId) || '' : '');
-      const k = `${ruteId}|${tipeId}|${jenisId}`;
+      const tipeId = String(r.tipe_bus_id ?? '').trim();
+      const opId = String(r.operator_id ?? '').trim();
+      const k = `${ruteId}|${tipeId}|${opId}`;
       oldMap.set(k, (oldMap.get(k) || 0) + Number(r.jumlah || 0));
     }
     const newMap = new Map<string, number>();
     for (const v of validRows) {
       const ruteId = String(v.data.rute_id ?? '').trim();
-      const jenisId = String(v.data.jenis_bus_id ?? '').trim();
-      const tipeId = String(v.data.tipe_bus_id ?? '').trim() || (jenisId ? jenisToTipe.get(jenisId) || '' : '');
-      const k = `${ruteId}|${tipeId}|${jenisId}`;
+      const tipeId = String(v.data.tipe_bus_id ?? '').trim();
+      const opId = String(v.data.operator_id ?? '').trim();
+      const k = `${ruteId}|${tipeId}|${opId}`;
       newMap.set(k, (newMap.get(k) || 0) + Number(v.data.jumlah || 0));
     }
 
     const tipeNameMap = new Map(master.TipeBus.map((t) => [t.id, t.nama]));
+    const opNameMap = new Map(master.Operator.map((o) => [o.id, o.nama]));
+    const armadaOpMap = new Map(master.Armada.map((a) => [a.id, String(a.operator_id ?? '').trim()]));
     const keys = Array.from(new Set([...oldMap.keys(), ...newMap.keys()]));
     const diffs = keys
       .map((k) => {
-        const [ruteId, tipeBusId, jenisId] = k.split('|');
+        const [ruteId, tipeBusId, operatorId] = k.split('|');
         const lama = oldMap.get(k) || 0;
         const baru = newMap.get(k) || 0;
         const rute = master.Rute.find((r) => r.id === ruteId);
-        const jenis = jenisId ? master.JenisBus.find((j) => j.id === jenisId) : undefined;
-        const tipeNama = tipeBusId ? tipeNameMap.get(tipeBusId) || '-' : jenis ? tipeNameMap.get(jenis.tipe_bus_id) || '-' : '-';
-        const jenisLabel = jenisId ? jenis?.label || '?' : 'Default Tipe';
-        return { ruteId, tipeBusId, jenisId, ruteKode: String(rute?.kode_rute ?? '?'), tipeNama, jenisLabel, lama, baru, selisih: baru - lama };
+        const tipeNama = tipeBusId ? tipeNameMap.get(tipeBusId) || '-' : '-';
+        const operatorNama = operatorId ? opNameMap.get(operatorId) || '-' : '-';
+        return { ruteId, tipeBusId, operatorId, ruteKode: String(rute?.kode_rute ?? '?'), tipeNama, operatorNama, lama, baru, selisih: baru - lama };
       })
       .sort((a, b) => {
         const cmpRute = a.ruteKode.localeCompare(b.ruteKode, 'id', { numeric: true });
         if (cmpRute !== 0) return cmpRute;
         const cmpTipe = a.tipeNama.localeCompare(b.tipeNama, 'id', { numeric: true });
         if (cmpTipe !== 0) return cmpTipe;
-        return a.jenisLabel.localeCompare(b.jenisLabel, 'id', { numeric: true });
+        return a.operatorNama.localeCompare(b.operatorNama, 'id', { numeric: true });
       });
 
     const tipeWarnings: string[] = [];
-    const newByRuteTipe = new Map<string, number>();
-    for (const d of diffs) {
-      if (!d.tipeBusId) continue;
-      const rtKey = `${d.ruteId}|${d.tipeBusId}`;
-      newByRuteTipe.set(rtKey, (newByRuteTipe.get(rtKey) || 0) + d.baru);
-    }
-
     const occupiedKeys = new Map<string, Set<string>>();
     for (const um of unitMedia.filter((u) => u.aktif && OCCUPIED_STATUSES.has(u.status))) {
       const bo = barisOrders.find((b) => b.id === um.baris_order_id);
       if (!bo) continue;
-      const rtKey = `${bo.rute_id}|${bo.tipe_bus_id}`;
-      if (!occupiedKeys.has(rtKey)) occupiedKeys.set(rtKey, new Set());
-      occupiedKeys.get(rtKey)!.add(um.armada_id);
+      const effOpId = armadaOpMap.get(um.armada_id) || String(bo.operator_id ?? '').trim();
+      const k = `${bo.rute_id}|${bo.tipe_bus_id}|${effOpId}`;
+      if (!occupiedKeys.has(k)) occupiedKeys.set(k, new Set());
+      occupiedKeys.get(k)!.add(um.armada_id);
     }
 
-    occupiedKeys.forEach((armadaSet, rtKey) => {
-      const [ruteId, tipeId] = rtKey.split('|');
-      const baru = newByRuteTipe.get(rtKey) || 0;
+    occupiedKeys.forEach((armadaSet, k) => {
+      const [ruteId, tipeId, opId] = k.split('|');
+      const baru = newMap.get(k) || 0;
       const terisi = armadaSet.size;
       if (baru < terisi) {
         const ruteKode = master.Rute.find((r) => r.id === ruteId)?.kode_rute || ruteId;
         const tipeNama = master.TipeBus.find((t) => t.id === tipeId)?.nama || tipeId;
+        const opNama = opId ? opNameMap.get(opId) || opId : 'Tanpa Operator';
         tipeWarnings.push(
-          `Rute ${ruteKode} (${tipeNama}): Renop baru ${baru} unit lebih kecil dari ${terisi} unit bus yang sedang terisi.`
+          `Rute ${ruteKode} (${tipeNama} · ${opNama}): Renop baru ${baru} unit lebih kecil dari ${terisi} unit bus yang sedang terisi.`
         );
       }
     });
@@ -955,7 +827,7 @@ export const MasterImportModal: React.FC<MasterImportModalProps> = ({
       const res = await apiCall<MatriksMedia[]>('saveMatriksMediaBatch', {
         entries: rowsToImport.map((r) => ({
           tipe_bus_id: String(r.tipe_bus_id || ''),
-          jenis_bus_id: String(r.jenis_bus_id || ''),
+          operator_id: String(r.operator_id || ''),
           media_id: String(r.media_id || ''),
           tersedia: Boolean(r.tersedia),
         })),
@@ -976,21 +848,17 @@ export const MasterImportModal: React.FC<MasterImportModalProps> = ({
       setProgressText('Menyiapkan referensi...');
       const nextTipes = [...master.TipeBus];
       const nextOps = [...master.Operator];
-      const nextJenis = [...master.JenisBus];
       let tipeChanged = false;
       let opChanged = false;
-      let jenisChanged = false;
 
       const syncArmadaRefs = () => {
         if (tipeChanged) onImported('TipeBus', nextTipes);
         if (opChanged) onImported('Operator', nextOps);
-        if (jenisChanged) onImported('JenisBus', nextJenis);
       };
 
       const resolvedRows: Array<Record<string, unknown>> = [];
       for (const v of validRows) {
         const tipeNama = normalizeText(v.data.tipe_nama);
-        const jenisLabel = normalizeText(v.data.jenis_label);
         const opNama = normalizeText(v.data.operator_nama);
 
         let tb = nextTipes.find((t) => normalizeText(t.nama).toLowerCase() === tipeNama.toLowerCase());
@@ -1057,47 +925,11 @@ export const MasterImportModal: React.FC<MasterImportModalProps> = ({
           }
         }
 
-        let jb = nextJenis.find(
-          (j) =>
-            normalizeText(j.label).toLowerCase() === jenisLabel.toLowerCase() &&
-            j.tipe_bus_id === tb!.id &&
-            j.operator_id === op!.id
-        );
-        if (!jb) {
-          const jRes = await apiCall<typeof jb>('saveMaster', {
-            entity: 'JenisBus',
-            item: { label: jenisLabel, tipe_bus_id: tb.id, operator_id: op.id },
-            alasan: 'Dibuat otomatis saat impor Armada',
-          });
-          if (!jRes.ok || !jRes.data) {
-            syncArmadaRefs();
-            setSubmitting(false);
-            setProgressText('');
-            onNotify('error', jRes.error || `Gagal menambah Jenis Bus "${jenisLabel}".`);
-            return;
-          }
-          jb = jRes.data;
-          nextJenis.push(jb);
-          jenisChanged = true;
-        } else if (!jb.aktif) {
-          const actRes = await apiCall<typeof jb>('setMasterActive', {
-            entity: 'JenisBus',
-            id: jb.id,
-            aktif: true,
-            alasan: 'Diaktifkan kembali saat impor Armada',
-          });
-          if (actRes.ok && actRes.data) {
-            const idx = nextJenis.findIndex((x) => x.id === jb!.id);
-            if (idx >= 0) nextJenis[idx] = actRes.data;
-            jb = actRes.data;
-            jenisChanged = true;
-          }
-        }
-
         resolvedRows.push({
           nomor_body: v.data.nomor_body,
           nomor_body_norm: v.data.nomor_body_norm,
-          jenis_bus_id: jb.id,
+          tipe_bus_id: tb.id,
+          operator_id: op.id,
         });
       }
 
@@ -1107,15 +939,15 @@ export const MasterImportModal: React.FC<MasterImportModalProps> = ({
     }
 
     if (target === 'Renop') {
-      const merged = new Map<string, { rute_id: string; tipe_bus_id: string; jenis_bus_id: string; jumlah: number }>();
+      const merged = new Map<string, { rute_id: string; tipe_bus_id: string; operator_id: string; jumlah: number }>();
       for (const r of rowsToImport) {
         const rute_id = String(r.rute_id ?? '').trim();
         const tipe_bus_id = String(r.tipe_bus_id ?? '').trim();
-        const jenis_bus_id = String(r.jenis_bus_id ?? '').trim();
-        const key = `${rute_id}|${tipe_bus_id}|${jenis_bus_id}`;
+        const operator_id = String(r.operator_id ?? '').trim();
+        const key = `${rute_id}|${tipe_bus_id}|${operator_id}`;
         const prev = merged.get(key);
         if (prev) prev.jumlah += Number(r.jumlah || 0);
-        else merged.set(key, { rute_id, tipe_bus_id, jenis_bus_id, jumlah: Number(r.jumlah || 0) });
+        else merged.set(key, { rute_id, tipe_bus_id, operator_id, jumlah: Number(r.jumlah || 0) });
       }
       rowsToImport = Array.from(merged.values());
     }
@@ -1198,11 +1030,11 @@ export const MasterImportModal: React.FC<MasterImportModalProps> = ({
             </h2>
             <p className="text-xs text-slate-500 mt-0.5">
               {target === 'Renop'
-                ? 'Mengganti seluruh data Renop setelah Anda meninjau selisih dan peringatan. Kolom: kode_rute, jenis_bus, tipe_bus (otomatis dari jenis bus / wajib jika jenis bus kosong), jumlah.'
+                ? 'Mengganti seluruh data Renop setelah Anda meninjau selisih dan peringatan. Kolom: kode_rute, tipe_bus, operator, jumlah.'
                 : target === 'Armada'
-                  ? 'Kolom: nomor_body, tipe_bus, jenis_bus, operator. Referensi yang belum ada akan dibuat otomatis.'
+                  ? 'Kolom: nomor_body, tipe_bus, operator. Referensi Tipe Bus / Operator yang belum ada akan dibuat otomatis.'
                   : target === 'MatriksMedia'
-                    ? 'Kolom: tipe_bus, jenis_bus (kosong = default tipe), media, tersedia (YA/TIDAK).'
+                    ? 'Kolom: tipe_bus, operator (kosong = default tipe), media, tersedia (YA/TIDAK).'
                     : `Kolom: ${TEMPLATE_HEADERS[target].join(', ')}. Baris lama diperbarui; baris baru ditambahkan.`}
             </p>
           </div>
@@ -1272,27 +1104,6 @@ export const MasterImportModal: React.FC<MasterImportModalProps> = ({
             </div>
           )}
 
-          {target === 'Renop' && renopTipeMappings.count > 0 && (
-            <div className="rounded-xl border border-sky-200 bg-sky-50 p-4 space-y-2">
-              <div className="text-xs font-semibold text-sky-900">
-                {renopTipeMappings.count} baris dikenali sebagai nama Tipe Bus dan disimpan langsung sebagai kuota Default Tipe:
-              </div>
-              <div className="flex flex-wrap gap-1.5">
-                {renopTipeMappings.pairs.map((pair) => (
-                  <span
-                    key={pair}
-                    className="inline-flex rounded-md border border-sky-200 bg-white px-2 py-0.5 text-[11px] font-medium text-sky-900"
-                  >
-                    {pair}
-                  </span>
-                ))}
-              </div>
-              <p className="text-[11px] text-sky-800">
-                Baris dengan kombinasi rute, tipe bus, dan jenis bus yang sama akan dijumlahkan otomatis saat impor agar total kuota Renop akurat.
-              </p>
-            </div>
-          )}
-
           {errorRows.length > 0 && validRows.length > 0 && (
             <div className="rounded-xl border border-amber-200 bg-amber-50 p-4 space-y-1">
               <div className="flex items-center gap-2 text-sm font-semibold text-amber-900">
@@ -1331,8 +1142,8 @@ export const MasterImportModal: React.FC<MasterImportModalProps> = ({
                   <thead className="bg-slate-50/70 text-slate-500 border-b border-slate-100">
                     <tr>
                       <th className="py-2 px-3">Rute</th>
-                      <th className="py-2 px-3">Jenis Bus</th>
                       <th className="py-2 px-3">Tipe Bus</th>
+                      <th className="py-2 px-3">Operator</th>
                       <th className="py-2 px-3 text-right">Lama</th>
                       <th className="py-2 px-3 text-right">Baru</th>
                       <th className="py-2 px-3 text-right">Selisih</th>
@@ -1340,10 +1151,10 @@ export const MasterImportModal: React.FC<MasterImportModalProps> = ({
                   </thead>
                   <tbody className="divide-y divide-slate-100">
                     {renopSummary.diffs.map((d) => (
-                      <tr key={`${d.ruteId}|${d.tipeBusId}|${d.jenisId}`}>
+                      <tr key={`${d.ruteId}|${d.tipeBusId}|${d.operatorId}`}>
                         <td className="py-2 px-3 font-mono font-medium">{d.ruteKode}</td>
-                        <td className="py-2 px-3 text-slate-700">{d.jenisLabel}</td>
-                        <td className="py-2 px-3 text-slate-600">{d.tipeNama}</td>
+                        <td className="py-2 px-3 text-slate-700">{d.tipeNama}</td>
+                        <td className="py-2 px-3 text-slate-600">{d.operatorNama}</td>
                         <td className="py-2 px-3 text-right tabular-nums">{d.lama}</td>
                         <td className="py-2 px-3 text-right tabular-nums font-medium">{d.baru}</td>
                         <td

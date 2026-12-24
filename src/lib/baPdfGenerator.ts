@@ -419,7 +419,7 @@ async function buildDoc(input: BAPdfInput, photoMaxDim: number, photoQuality: nu
     ['PIC Mitra', input.namaMitra || '-', false],
     ['No. Order', input.noOrder || '-', false],
     ['Renops', input.ruteLabel || '-', false],
-    ['Jenis Bus', input.jenisBusLabel || '-', false],
+    ['Tipe Bus', input.jenisBusLabel || '-', false],
   ];
 
   leftId.forEach(([lbl, val, bold], idx) => {
