@@ -145,6 +145,7 @@ export async function createInitialDemoState(): Promise<DemoState> {
   const renop: Renop[] = [
     { ...base('rn-1'), rute_id: 'rt-1', tipe_bus_id: 'tb-artic', jenis_bus_id: 'jb-tj-artic', jumlah: 2 },
     { ...base('rn-2'), rute_id: 'rt-1', tipe_bus_id: 'tb-maxi', jenis_bus_id: 'jb-mys-maxi', jumlah: 2 },
+    { ...base('rn-7'), rute_id: 'rt-1', tipe_bus_id: 'tb-maxi', jenis_bus_id: 'jb-tj-maxi', jumlah: 2 },
     { ...base('rn-3'), rute_id: 'rt-1a', tipe_bus_id: 'tb-ev', jenis_bus_id: 'jb-mys-ev', jumlah: 2 },
     { ...base('rn-4'), rute_id: 'rt-3', tipe_bus_id: 'tb-maxi', jenis_bus_id: 'jb-tj-maxi', jumlah: 2 },
     { ...base('rn-5'), rute_id: 'rt-3', tipe_bus_id: 'tb-artic', jenis_bus_id: 'jb-ss-artic', jumlah: 2 },

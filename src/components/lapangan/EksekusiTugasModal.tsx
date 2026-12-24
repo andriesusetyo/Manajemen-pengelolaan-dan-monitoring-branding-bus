@@ -22,6 +22,7 @@ import type {
   ChecklistNoteItem,
   FotoKategori,
   FotoRecord,
+  OrderRecord,
   Tugas,
   UnitMedia,
 } from '../../types';
@@ -51,7 +52,7 @@ interface EksekusiTugasModalProps {
   onClose: () => void;
   onTugasUpdated: (tugas: Tugas, extra?: { unitMedia?: UnitMedia[] }) => void;
   onFotoAdded: (foto: FotoRecord) => void;
-  onBASubmitted: (res: { beritaAcara: BeritaAcaraRecord; tugas: Tugas; unitMedia?: UnitMedia[] }) => void;
+  onBASubmitted: (res: { beritaAcara: BeritaAcaraRecord; tugas: Tugas; unitMedia?: UnitMedia[]; order?: OrderRecord | null }) => void;
   onQueueChanged: () => void;
   onNotify: (type: 'success' | 'error' | 'info', text: string) => void;
 }

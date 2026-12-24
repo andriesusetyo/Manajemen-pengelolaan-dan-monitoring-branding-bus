@@ -387,7 +387,8 @@ export async function demoDispatch<T>(
     for (const ln of lines) {
       const brand = String(ln.brand || '').trim();
       const ruteId = String(ln.rute_id || '');
-      const tipeBusId = String(ln.tipe_bus_id || '');
+      let tipeBusId = String(ln.tipe_bus_id || '').trim();
+      const jenisBusId = String(ln.jenis_bus_id || '').trim();
       const mediaIds = Array.isArray(ln.media_ids) ? (ln.media_ids as string[]) : [];
       const jumlahUnit = Math.max(1, Number(ln.jumlah_unit || 1));
       const tanggalAwal = String(ln.tanggal_awal || '');
@@ -399,6 +400,18 @@ export async function demoDispatch<T>(
           ? null
           : Math.max(1, Number(targetRaw));
       const selectedArmadaIds = Array.isArray(ln.armada_ids) ? (ln.armada_ids as string[]) : [];
+
+      if (jenisBusId) {
+        const matchedJb = state.master.JenisBus.find((j) => j.id === jenisBusId);
+        if (!matchedJb) {
+          return { ok: false, data: null, error: 'Jenis bus tidak ditemukan pada baris order.' };
+        }
+        if (!tipeBusId) {
+          tipeBusId = matchedJb.tipe_bus_id;
+        } else if (tipeBusId !== matchedJb.tipe_bus_id) {
+          return { ok: false, data: null, error: 'Jenis bus tidak sesuai dengan tipe bus yang dipilih.' };
+        }
+      }
 
       if (!brand || !ruteId || !tipeBusId || mediaIds.length === 0 || !tanggalAwal || !tanggalAkhir) {
         return { ok: false, data: null, error: 'Semua kolom wajib pada baris order harus dilengkapi.' };
@@ -414,6 +427,7 @@ export async function demoDispatch<T>(
         brand,
         rute_id: ruteId,
         tipe_bus_id: tipeBusId,
+        jenis_bus_id: jenisBusId,
         media_ids: mediaIds,
         jumlah_unit: jumlahUnit,
         tanggal_awal: tanggalAwal,
@@ -600,6 +614,9 @@ export async function demoDispatch<T>(
     }
     const target = state.tugas.find((t) => t.id === tugasId && t.aktif);
     if (!target) return { ok: false, data: null, error: 'Tugas tidak ditemukan.' };
+    if (target.status === 'DISETUJUI' || target.status === 'DIBATALKAN') {
+      return { ok: false, data: null, error: `Tugas berstatus ${target.status} tidak dapat dijadwalkan ulang.` };
+    }
     if (!tanggalBaru) return { ok: false, data: null, error: 'Tanggal jadwal baru wajib diisi.' };
 
     const now = new Date().toISOString();
@@ -639,8 +656,18 @@ export async function demoDispatch<T>(
     }
     const target = state.tugas.find((t) => t.id === tugasId && t.aktif);
     if (!target) return { ok: false, data: null, error: 'Tugas tidak ditemukan.' };
+    if (target.status === 'DISETUJUI' || target.status === 'DIBATALKAN') {
+      return { ok: false, data: null, error: `Tugas berstatus ${target.status} tidak dapat diganti bus.` };
+    }
     if (!newArmadaId || newArmadaId === target.armada_id) {
       return { ok: false, data: null, error: 'Pilih nomor body pengganti yang berbeda.' };
+    }
+    const boTask = state.barisOrders.find((b) => b.id === target.baris_order_id && b.aktif);
+    if (boTask) {
+      const ordTask = state.orders.find((o) => o.id === boTask.order_id);
+      if (ordTask && !isOrderOpenStatus(ordTask.status)) {
+        return { ok: false, data: null, error: `Tidak dapat mengganti bus karena order sudah berstatus ${ordTask.status}.` };
+      }
     }
 
     const praAktifUnits = state.unitMedia.filter(
@@ -656,6 +683,45 @@ export async function demoDispatch<T>(
         data: null,
         error: 'Hanya bus berstatus pra-aktif (DIJADWALKAN_PASANG) yang dapat diganti langsung. Untuk bus AKTIF gunakan prosedur GANTI di Tahap 4.',
       };
+    }
+
+    const dupTask = state.tugas.some(
+      (t) =>
+        t.aktif &&
+        t.id !== target.id &&
+        t.baris_order_id === target.baris_order_id &&
+        t.armada_id === newArmadaId &&
+        t.jenis === target.jenis &&
+        t.status !== 'DIBATALKAN' &&
+        t.status !== 'DISETUJUI'
+    );
+    if (dupTask) {
+      return {
+        ok: false,
+        data: null,
+        error: `Nomor body pengganti sudah memiliki tugas ${target.jenis} aktif pada baris order ini.`,
+      };
+    }
+
+    const occupiedStatuses = ['DIJADWALKAN_PASANG', 'MENUNGGU_PERSETUJUAN', 'AKTIF', 'MENUNGGU_KEPUTUSAN', 'MENUNGGU_PELEPASAN', 'DIJADWALKAN_LEPAS'];
+    for (const pu of praAktifUnits) {
+      const mediaRow = state.master.Media.find((m) => m.id === pu.media_id);
+      if (mediaRow?.eksklusif) {
+        const hasConflict = state.unitMedia.some(
+          (u) =>
+            u.aktif &&
+            u.armada_id === newArmadaId &&
+            u.media_id === pu.media_id &&
+            occupiedStatuses.includes(u.status)
+        );
+        if (hasConflict) {
+          return {
+            ok: false,
+            data: null,
+            error: `Nomor body pengganti sudah memakai media eksklusif "${mediaRow.nama}" yang masih aktif.`,
+          };
+        }
+      }
     }
 
     const oldArmadaId = target.armada_id;
@@ -692,6 +758,9 @@ export async function demoDispatch<T>(
     }
     const target = state.tugas.find((t) => t.id === tugasId && t.aktif);
     if (!target) return { ok: false, data: null, error: 'Tugas tidak ditemukan.' };
+    if (['DISETUJUI', 'DIBATALKAN', 'BA_DIKIRIM'].includes(target.status)) {
+      return { ok: false, data: null, error: `Tugas berstatus ${target.status} tidak dapat dicatat sebagai kunjungan gagal.` };
+    }
     if (user.peran === 'PETUGAS' && target.petugas_id && target.petugas_id !== user.id) {
       return { ok: false, data: null, error: 'Akses ditolak. Tugas ini dikhususkan bagi petugas lain.' };
     }
@@ -727,10 +796,31 @@ export async function demoDispatch<T>(
     }
     const target = state.tugas.find((t) => t.id === tugasId && t.aktif);
     if (!target) return { ok: false, data: null, error: 'Tugas tidak ditemukan.' };
+    if (target.status === 'DISETUJUI' || target.status === 'DIBATALKAN') {
+      return { ok: false, data: null, error: `Tugas berstatus ${target.status} tidak dapat dibatalkan.` };
+    }
+    const now = new Date().toISOString();
+    const oldStatus = target.status;
     target.status = 'DIBATALKAN';
-    target.updated_at = new Date().toISOString();
+    target.updated_at = now;
+    if (target.jenis === 'PEMASANGAN') {
+      let reverted = false;
+      for (const u of state.unitMedia) {
+        if (u.aktif && u.baris_order_id === target.baris_order_id && u.armada_id === target.armada_id && u.status === 'MENUNGGU_PERSETUJUAN') {
+          u.status = 'DIJADWALKAN_PASANG';
+          u.updated_at = now;
+          reverted = true;
+        }
+      }
+      if (reverted) {
+        const bo = state.barisOrders.find((b) => b.id === target.baris_order_id);
+        if (bo) {
+          syncDemoOrderStatus(state, bo.order_id, user.username, 'Pembatalan tugas pemasangan');
+        }
+      }
+    }
     const alasanNama = state.master.AlasanPerubahan.find((a) => a.id === alasanId)?.nama || alasanId;
-    pushAudit(state, user.username, 'Tugas', target.id, 'CANCEL', '', 'DIBATALKAN', `${alasanNama}${catatan ? ` · ${catatan}` : ''}`);
+    pushAudit(state, user.username, 'Tugas', target.id, 'CANCEL', oldStatus, 'DIBATALKAN', `${alasanNama}${catatan ? ` · ${catatan}` : ''}`);
     return { ok: true, data: clone(target) as T, error: null };
   }
 
@@ -1117,12 +1207,16 @@ export async function demoDispatch<T>(
     }
     const ba = state.beritaAcara.find((b) => b.id === baId && b.aktif);
     if (!ba) return { ok: false, data: null, error: 'Berita Acara tidak ditemukan.' };
+    if (ba.status === 'DISETUJUI') {
+      return { ok: false, data: null, error: 'Berita Acara yang sudah disetujui tidak dapat dikembalikan ke revisi.' };
+    }
     const target = state.tugas.find((t) => t.id === ba.tugas_id && t.aktif);
     if (!target) return { ok: false, data: null, error: 'Tugas terkait tidak ditemukan.' };
 
     const alasanNama = state.master.AlasanPerubahan.find((a) => a.id === alasanId)?.nama || alasanId;
     const fullReason = `${alasanNama}${catatan ? ` · ${catatan}` : ''}`;
     const now = new Date().toISOString();
+    const oldBaStatus = ba.status;
 
     ba.status = 'PERLU_REVISI';
     ba.alasan_penolakan = fullReason;
@@ -1131,11 +1225,34 @@ export async function demoDispatch<T>(
     target.status = 'PERLU_REVISI';
     target.updated_at = now;
 
+    const revertedUnits: UnitMedia[] = [];
+    let updatedOrder: OrderRecord | null = null;
+    if (target.jenis === 'PEMASANGAN') {
+      for (const u of state.unitMedia) {
+        if (u.aktif && u.baris_order_id === target.baris_order_id && u.armada_id === target.armada_id && u.status === 'MENUNGGU_PERSETUJUAN') {
+          u.status = 'DIJADWALKAN_PASANG';
+          u.updated_at = now;
+          revertedUnits.push(u);
+        }
+      }
+      if (revertedUnits.length > 0) {
+        const bo = state.barisOrders.find((b) => b.id === target.baris_order_id);
+        if (bo) {
+          updatedOrder = syncDemoOrderStatus(state, bo.order_id, user.username, 'Revisi BA pemasangan');
+        }
+      }
+    }
+
     // Foto sebelumnya tetap utuh & tidak dihapus
-    pushAudit(state, user.username, 'BeritaAcara', ba.id, 'REJECT', 'BA_DIKIRIM', 'PERLU_REVISI', fullReason);
+    pushAudit(state, user.username, 'BeritaAcara', ba.id, 'REJECT', oldBaStatus, 'PERLU_REVISI', fullReason);
     return {
       ok: true,
-      data: { beritaAcara: clone(ba), tugas: clone(target) } as T,
+      data: {
+        beritaAcara: clone(ba),
+        tugas: clone(target),
+        unitMedia: clone(revertedUnits),
+        order: updatedOrder,
+      } as T,
       error: null,
     };
   }
@@ -1287,23 +1404,34 @@ export async function demoDispatch<T>(
 
     if (entity === 'Renop' && replaceAll) {
       const jenisToTipe = new Map(state.master.JenisBus.map((j) => [j.id, j.tipe_bus_id]));
-      state.master.Renop = rows.map((r) => {
-        const jenisId = String(r.jenis_bus_id || '');
-        const tipeId = String(r.tipe_bus_id || (jenisId ? jenisToTipe.get(jenisId) || '' : ''));
-        return {
+      let skippedRenop = 0;
+      const newRenop = [] as typeof state.master.Renop;
+      for (const r of rows) {
+        const ruteId = String(r.rute_id || '').trim();
+        const jenisId = String(r.jenis_bus_id || '').trim();
+        const tipeId = String(r.tipe_bus_id || (jenisId ? jenisToTipe.get(jenisId) || '' : '')).trim();
+        if (!ruteId || !tipeId) {
+          skippedRenop++;
+          continue;
+        }
+        newRenop.push({
           id: generateId(),
           created_at: now,
           updated_at: now,
           created_by: user.username,
           aktif: true,
-          rute_id: String(r.rute_id || ''),
+          rute_id: ruteId,
           tipe_bus_id: tipeId,
           jenis_bus_id: jenisId,
           jumlah: Number(r.jumlah || 0),
-        };
-      });
-      pushAudit(state, user.username, 'Renop', 'IMPORT', 'REPLACE_ALL', '', `${rows.length} baris Renop baru`, 'Impor Excel Renop');
-      return { ok: true, data: { saved: rows.length, rows: clone(state.master.Renop) } as T, error: null };
+        });
+      }
+      if (rows.length > 0 && newRenop.length === 0) {
+        return { ok: false, data: null, error: 'Semua baris Renop tidak valid; data lama tidak diubah.' };
+      }
+      state.master.Renop = newRenop;
+      pushAudit(state, user.username, 'Renop', 'IMPORT', 'REPLACE_ALL', '', `${newRenop.length} baris Renop baru (lewat: ${skippedRenop})`, 'Impor Excel Renop');
+      return { ok: true, data: { saved: newRenop.length, skipped: skippedRenop, rows: clone(state.master.Renop) } as T, error: null };
     }
 
     const list = state.master[entity] as unknown as Array<Record<string, unknown>>;
@@ -1522,7 +1650,7 @@ export async function demoDispatch<T>(
     const orderByNo = new Map(state.orders.map((o) => [o.no_order.trim().toUpperCase(), o]));
     const barisByKey = new Map(
       state.barisOrders.map((b) => [
-        `${b.order_id}|${b.brand.trim().toLowerCase()}|${b.rute_id}|${b.tipe_bus_id}|${b.tanggal_awal.slice(0, 10)}|${b.tanggal_akhir.slice(0, 10)}`,
+        `${b.order_id}|${b.brand.trim().toLowerCase()}|${b.rute_id}|${b.tipe_bus_id}|${String(b.jenis_bus_id || '').trim()}|${b.tanggal_awal.slice(0, 10)}|${b.tanggal_akhir.slice(0, 10)}`,
         b,
       ])
     );
@@ -1550,7 +1678,7 @@ export async function demoDispatch<T>(
       const polaHari: 'HARI_KERJA' | 'SETIAP_HARI' = String(r.pola_hari || '').toUpperCase().includes('KERJA') ? 'HARI_KERJA' : 'SETIAP_HARI';
       const catatan = String(r.catatan || '').trim();
 
-      if (!brand || !agencyNama || !kodeRute || !tipeNama || !mediaRaw || !nomorBody || !tglAwal || !tglAkhir) {
+      if (!brand || !agencyNama || !kodeRute || (!tipeNama && !jenisLabel) || !mediaRaw || !nomorBody || !tglAwal || !tglAkhir) {
         skipped++;
         continue;
       }
@@ -1558,8 +1686,17 @@ export async function demoDispatch<T>(
       const ag = findOrCreateAgency(agencyNama);
       const sl = salesNama ? findOrCreateSales(salesNama, salesNik, salesTelp) : null;
       const rt = findOrCreateRute(kodeRute, String(r.nama_rute || kodeRute));
-      const tp = findOrCreateTipe(tipeNama);
+      const existingJenis = jenisLabel
+        ? state.master.JenisBus.find((j) => j.label.trim().toLowerCase() === jenisLabel.toLowerCase())
+        : undefined;
+      const tp = tipeNama
+        ? findOrCreateTipe(tipeNama)
+        : (existingJenis ? state.master.TipeBus.find((t) => t.id === existingJenis.tipe_bus_id) || null : null);
       if (!ag || !rt || !tp) { skipped++; continue; }
+      if (existingJenis && existingJenis.tipe_bus_id !== tp.id) { skipped++; continue; }
+
+      const resolvedJenis = jenisLabel ? (existingJenis || findOrCreateJenis(jenisLabel, tp.id)) : null;
+      const resolvedJenisId = resolvedJenis?.id || '';
 
       const arm = findOrCreateArmada(nomorBody, jenisLabel, tp.id);
       if (!arm) { skipped++; continue; }
@@ -1598,7 +1735,7 @@ export async function demoDispatch<T>(
         createdOrders++;
       }
 
-      const bKey = `${orderRec.id}|${brand.toLowerCase()}|${rt.id}|${tp.id}|${tglAwal}|${tglAkhir}`;
+      const bKey = `${orderRec.id}|${brand.toLowerCase()}|${rt.id}|${tp.id}|${resolvedJenisId}|${tglAwal}|${tglAkhir}`;
       let boRec = barisByKey.get(bKey);
       if (!boRec) {
         boRec = {
@@ -1611,6 +1748,7 @@ export async function demoDispatch<T>(
           brand,
           rute_id: rt.id,
           tipe_bus_id: tp.id,
+          jenis_bus_id: resolvedJenisId,
           media_ids: [...mediaIds],
           jumlah_unit: 0,
           tanggal_awal: tglAwal,
@@ -2458,6 +2596,9 @@ export async function demoDispatch<T>(
     if (!alasanId) return { ok: false, data: null, error: 'Alasan perpanjangan (PERPANJANG) wajib dipilih.' };
     const um = state.unitMedia.find((u) => u.id === unitMediaId && u.aktif);
     if (!um) return { ok: false, data: null, error: 'UnitMedia tidak ditemukan.' };
+    if (['DILEPAS', 'DIGANTI', 'DIBATALKAN'].includes(um.status)) {
+      return { ok: false, data: null, error: `UnitMedia berstatus ${um.status} tidak dapat diperpanjang.` };
+    }
     const bo = state.barisOrders.find((b) => b.id === um.baris_order_id);
     const now = new Date().toISOString();
     const targetLama = Number(um.target_tayang || bo?.target_tayang || 0);
@@ -2492,6 +2633,9 @@ export async function demoDispatch<T>(
     if (!alasanId) return { ok: false, data: null, error: 'Alasan penghentian (STOP) wajib dipilih.' };
     const um = state.unitMedia.find((u) => u.id === unitMediaId && u.aktif);
     if (!um) return { ok: false, data: null, error: 'UnitMedia tidak ditemukan.' };
+    if (['DILEPAS', 'DIGANTI', 'DIBATALKAN'].includes(um.status)) {
+      return { ok: false, data: null, error: `UnitMedia berstatus ${um.status} tidak dapat dihentikan.` };
+    }
     const now = new Date().toISOString();
     const oldStatus = um.status;
     um.status = 'DIJADWALKAN_LEPAS';
@@ -2526,8 +2670,26 @@ export async function demoDispatch<T>(
     if (!alasanId) return { ok: false, data: null, error: 'Alasan penggantian bus aktif (GANTI_BUS) wajib dipilih.' };
     const umLama = state.unitMedia.find((u) => u.id === unitLamaId && u.aktif);
     if (!umLama) return { ok: false, data: null, error: 'UnitMedia lama tidak ditemukan.' };
+    if (!['AKTIF', 'MENUNGGU_KEPUTUSAN'].includes(umLama.status)) {
+      return { ok: false, data: null, error: 'Hanya unit berstatus AKTIF atau MENUNGGU_KEPUTUSAN yang dapat diganti melalui fitur ini.' };
+    }
     if (!newArmadaId || newArmadaId === umLama.armada_id) {
       return { ok: false, data: null, error: 'Pilih nomor body pengganti yang berbeda.' };
+    }
+
+    const mediaRow = state.master.Media.find((m) => m.id === umLama.media_id);
+    if (mediaRow?.eksklusif) {
+      const occupiedStatuses = ['DIJADWALKAN_PASANG', 'MENUNGGU_PERSETUJUAN', 'AKTIF', 'MENUNGGU_KEPUTUSAN', 'MENUNGGU_PELEPASAN', 'DIJADWALKAN_LEPAS'];
+      const hasConflict = state.unitMedia.some(
+        (u) =>
+          u.aktif &&
+          u.armada_id === newArmadaId &&
+          u.media_id === umLama.media_id &&
+          occupiedStatuses.includes(u.status)
+      );
+      if (hasConflict) {
+        return { ok: false, data: null, error: `Nomor body pengganti sudah memakai media eksklusif "${mediaRow.nama}" yang masih aktif.` };
+      }
     }
 
     const now = new Date().toISOString();
@@ -2595,6 +2757,10 @@ export async function demoDispatch<T>(
       createdTugas.push(tPasang);
     }
 
+    const updatedOrder = bo
+      ? syncDemoOrderStatus(state, bo.order_id, user.username, 'Ganti bus aktif')
+      : null;
+
     const oldBus = state.master.Armada.find((a) => a.id === umLama.armada_id)?.nomor_body || umLama.armada_id;
     const newBus = state.master.Armada.find((a) => a.id === newArmadaId)?.nomor_body || newArmadaId;
     pushAudit(state, user.username, 'UnitMedia', umLama.id, 'GANTI_BUS_AKTIF', oldBus, `${newBus} (sisa ${sisa})`, `${getAlasanLabel(alasanId)}${catatan ? ` · ${catatan}` : ''}`);
@@ -2605,6 +2771,7 @@ export async function demoDispatch<T>(
         unitBaru: clone(umBaru),
         penggantian: clone(gantiRec),
         createdTugas: clone(createdTugas),
+        order: updatedOrder,
       } as T,
       error: null,
     };

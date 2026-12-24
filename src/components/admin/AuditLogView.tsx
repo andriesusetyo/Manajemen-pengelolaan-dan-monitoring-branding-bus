@@ -19,11 +19,23 @@ const ENTITAS_OPTIONS = [
   'Media',
   'MatriksMedia',
   'Agency',
+  'Sales',
   'DepoPool',
   'AlasanPerubahan',
   'JenisKerusakan',
   'ChecklistNote',
   'Order',
+  'BarisOrder',
+  'UnitMedia',
+  'Tugas',
+  'KunjunganGagal',
+  'Foto',
+  'BeritaAcara',
+  'UnggahanTayang',
+  'TayangHarian',
+  'Perpanjangan',
+  'KeputusanStop',
+  'Penggantian',
 ];
 
 export const AuditLogView: React.FC = () => {

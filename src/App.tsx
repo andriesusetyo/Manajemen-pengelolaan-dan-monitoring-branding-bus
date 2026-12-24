@@ -448,9 +448,12 @@ export default function App() {
       if (patch.penggantian !== undefined) next.penggantian = patch.penggantian;
       if (patch.unitMedia !== undefined) next.unitMedia = patch.unitMedia;
       if (patch.tugas !== undefined) next.tugas = patch.tugas;
+      if (patch.order) {
+        next.orders = prev.orders.map((o) => (o.id === patch.order!.id ? patch.order! : o));
+      }
       if (patch.lastUploadDate !== undefined) next.lastUploadDate = patch.lastUploadDate;
       void saveTayangSnapshot(next, patch.lastUploadDate !== undefined);
-      if (patch.unitMedia !== undefined || patch.tugas !== undefined) {
+      if (patch.unitMedia !== undefined || patch.tugas !== undefined || patch.order !== undefined) {
         void saveOperasionalSnapshot(next);
       }
       return next;

@@ -9,6 +9,7 @@ interface BodyNumberPickerProps {
   barisOrders: BarisOrder[];
   unitMedia: UnitMedia[];
   tipeBusId: string;
+  jenisBusId?: string;
   mediaIds: string[];
   selectedIds: string[];
   onChange: (nextIds: string[]) => void;
@@ -22,6 +23,7 @@ export const BodyNumberPicker: React.FC<BodyNumberPickerProps> = ({
   barisOrders,
   unitMedia,
   tipeBusId,
+  jenisBusId,
   mediaIds,
   selectedIds,
   onChange,
@@ -39,9 +41,10 @@ export const BodyNumberPicker: React.FC<BodyNumberPickerProps> = ({
         unitMedia,
         tipeBusId,
         mediaIds,
-        excludeBarisOrderId
+        excludeBarisOrderId,
+        jenisBusId
       ),
-    [master, orders, barisOrders, unitMedia, tipeBusId, mediaIds, excludeBarisOrderId]
+    [master, orders, barisOrders, unitMedia, tipeBusId, mediaIds, excludeBarisOrderId, jenisBusId]
   );
 
   const filtered = useMemo(() => {
@@ -49,10 +52,10 @@ export const BodyNumberPicker: React.FC<BodyNumberPickerProps> = ({
     if (!q) return candidates;
     return candidates.filter(
       (c) =>
-        c.armada.nomor_body.toLowerCase().includes(q) ||
-        c.armada.nomor_body_norm.toLowerCase().includes(q) ||
-        c.jenisLabel.toLowerCase().includes(q) ||
-        c.operatorNama.toLowerCase().includes(q)
+        String(c.armada.nomor_body ?? '').toLowerCase().includes(q) ||
+        String(c.armada.nomor_body_norm ?? '').toLowerCase().includes(q) ||
+        String(c.jenisLabel ?? '').toLowerCase().includes(q) ||
+        String(c.operatorNama ?? '').toLowerCase().includes(q)
     );
   }, [candidates, query]);
 
@@ -171,7 +174,7 @@ export const BodyNumberPicker: React.FC<BodyNumberPickerProps> = ({
 
         {filtered.length === 0 && (
           <div className="p-6 text-center text-xs text-slate-500">
-            Tidak ada armada untuk tipe bus ini yang cocok dengan pencarian.
+            Tidak ada armada untuk tipe/jenis bus ini yang cocok dengan pencarian.
           </div>
         )}
       </div>

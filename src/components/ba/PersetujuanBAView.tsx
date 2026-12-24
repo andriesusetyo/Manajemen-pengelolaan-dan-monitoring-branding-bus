@@ -13,6 +13,7 @@ import type {
   BeritaAcaraRecord,
   BeritaAcaraStatus,
   BootstrapData,
+  OrderRecord,
   Tugas,
   UnitMedia,
 } from '../../types';
@@ -24,9 +25,20 @@ import { SearchableSelect } from '../SearchableSelect';
 
 interface PersetujuanBAViewProps {
   data: BootstrapData;
-  onBAUpdated: (res: { beritaAcara: BeritaAcaraRecord; tugas: Tugas; unitMedia?: UnitMedia[] }) => void;
+  onBAUpdated: (res: { beritaAcara: BeritaAcaraRecord; tugas: Tugas; unitMedia?: UnitMedia[]; order?: OrderRecord | null }) => void;
   onNotify: (type: 'success' | 'error' | 'info', text: string) => void;
 }
+
+const isSafeUrl = (url?: string): boolean => {
+  if (!url) return false;
+  const trimmed = String(url).trim().toLowerCase();
+  return (
+    trimmed.startsWith('https://') ||
+    trimmed.startsWith('http://') ||
+    trimmed.startsWith('data:image/') ||
+    trimmed.startsWith('data:application/pdf')
+  );
+};
 
 const BA_STATUS_LABEL: Record<BeritaAcaraStatus, string> = {
   BA_DIKIRIM: 'Menunggu Persetujuan',
@@ -124,7 +136,7 @@ export const PersetujuanBAView: React.FC<PersetujuanBAViewProps> = ({
       return;
     }
     setSaving(true);
-    const res = await apiCall<{ beritaAcara: BeritaAcaraRecord; tugas: Tugas }>(
+    const res = await apiCall<{ beritaAcara: BeritaAcaraRecord; tugas: Tugas; unitMedia?: UnitMedia[]; order?: OrderRecord | null }>(
       'rejectBeritaAcara',
       {
         ba_id: rejectTarget.id,
@@ -322,7 +334,7 @@ export const PersetujuanBAView: React.FC<PersetujuanBAViewProps> = ({
                     className="w-full h-[420px] rounded-lg border border-slate-200 bg-slate-50"
                   />
                 </div>
-              ) : selectedBA.pdf_url ? (
+              ) : isSafeUrl(selectedBA.pdf_url) ? (
                 <div className="rounded-xl border border-slate-200 bg-slate-50 p-4 flex items-center justify-between gap-3 text-sm">
                   <span className="text-slate-700">File PDF tersimpan di Google Drive.</span>
                   <a
@@ -344,11 +356,15 @@ export const PersetujuanBAView: React.FC<PersetujuanBAViewProps> = ({
                     <div key={f.id} className="rounded-lg border border-slate-200 overflow-hidden bg-white">
                       {f.url && f.url.startsWith('data:image/') ? (
                         <img src={f.url} alt={`${f.kategori} ${f.sisi}`} className="w-full h-24 object-cover" />
-                      ) : (
+                      ) : isSafeUrl(f.url) ? (
                         <div className="h-24 bg-slate-100 flex items-center justify-center text-[11px] text-slate-500 p-2 text-center">
                           <a href={f.url} target="_blank" rel="noreferrer" className="text-[#005EA8] underline">
                             Lihat Foto
                           </a>
+                        </div>
+                      ) : (
+                        <div className="h-24 bg-slate-100 flex items-center justify-center text-[11px] text-slate-400 p-2 text-center">
+                          Tautan tidak tersedia
                         </div>
                       )}
                       <div className="p-1.5 text-[10px]">

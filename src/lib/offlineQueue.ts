@@ -4,7 +4,7 @@ import type { BeritaAcaraRecord, FotoRecord, OrderRecord, Tugas, UnitMedia } fro
 
 export interface QueueSyncCallbacks {
   onFotoSynced?: (foto: FotoRecord) => void;
-  onBASynced?: (res: { beritaAcara: BeritaAcaraRecord; tugas: Tugas; unitMedia?: UnitMedia[] }) => void;
+  onBASynced?: (res: { beritaAcara: BeritaAcaraRecord; tugas: Tugas; unitMedia?: UnitMedia[]; order?: OrderRecord | null }) => void;
   onProgress?: (current: UploadQueueItem) => void;
 }
 

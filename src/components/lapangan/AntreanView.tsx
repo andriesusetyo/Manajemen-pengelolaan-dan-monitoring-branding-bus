@@ -17,11 +17,11 @@ import {
 import { processUploadQueue } from '../../lib/offlineQueue';
 import { useOnlineStatus } from '../../hooks/useOnlineStatus';
 import { formatTanggalID } from '../../lib/utils';
-import type { BeritaAcaraRecord, FotoRecord, Tugas, UnitMedia } from '../../types';
+import type { BeritaAcaraRecord, FotoRecord, OrderRecord, Tugas, UnitMedia } from '../../types';
 
 interface AntreanViewProps {
   onFotoSynced: (foto: FotoRecord) => void;
-  onBASynced: (res: { beritaAcara: BeritaAcaraRecord; tugas: Tugas; unitMedia?: UnitMedia[] }) => void;
+  onBASynced: (res: { beritaAcara: BeritaAcaraRecord; tugas: Tugas; unitMedia?: UnitMedia[]; order?: OrderRecord | null }) => void;
   onQueueChanged: () => void;
   onNotify: (type: 'success' | 'error' | 'info', text: string) => void;
 }

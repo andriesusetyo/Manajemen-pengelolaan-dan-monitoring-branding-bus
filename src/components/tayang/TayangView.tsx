@@ -19,6 +19,7 @@ import type {
   DataDispatch,
   DataRealisasi,
   KeputusanStop,
+  OrderRecord,
   Penggantian,
   Perpanjangan,
   TayangAnomali,
@@ -54,6 +55,7 @@ export interface TayangStatePatch {
   keputusanStop?: KeputusanStop[];
   penggantian?: Penggantian[];
   tugas?: Tugas[];
+  order?: OrderRecord | null;
   lastUploadDate?: string;
 }
 
@@ -177,7 +179,7 @@ export const TayangView: React.FC<TayangViewProps> = ({ data, onPatch, onNotify 
           t.tanggal.includes(q)
         );
       })
-      .sort((a, b) => b.tanggal.localeCompare(a.tanggal));
+      .sort((a, b) => String(b.tanggal ?? '').localeCompare(String(a.tanggal ?? '')));
   }, [tayangList, statusFilter, anomaliFilter, searchVerif, umMap, boMap, armadaMap]);
 
   const filteredMonitoring = useMemo(() => {
@@ -432,12 +434,17 @@ export const TayangView: React.FC<TayangViewProps> = ({ data, onPatch, onNotify 
   const handleConfirmReplace = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!replaceTarget || !replaceArmadaId || !replaceAlasan) return;
+    if (replaceBuatTugas && !replaceDepoId) {
+      onNotify('error', 'Pilih Depo / Pool untuk tugas pemasangan otomatis.');
+      return;
+    }
     setSavingDecision(true);
     const res = await apiCall<{
       unitLama: UnitMedia;
       unitBaru: UnitMedia;
       penggantian: Penggantian;
       createdTugas: Tugas[];
+      order?: OrderRecord | null;
     }>('replaceActiveUnitMedia', {
       unit_media_id: replaceTarget.unit.id,
       armada_id_baru: replaceArmadaId,
@@ -462,6 +469,7 @@ export const TayangView: React.FC<TayangViewProps> = ({ data, onPatch, onNotify 
         res.data.createdTugas.length > 0
           ? [...res.data.createdTugas, ...data.tugas]
           : undefined,
+      order: res.data.order,
     });
     setReplaceTarget(null);
     onNotify(
@@ -473,7 +481,7 @@ export const TayangView: React.FC<TayangViewProps> = ({ data, onPatch, onNotify 
   const replacementCandidates = useMemo(() => {
     if (!replaceTarget) return [];
     return master.Armada.filter((a) => a.aktif && a.id !== replaceTarget.unit.armada_id).sort(
-      (a, b) => a.nomor_body.localeCompare(b.nomor_body)
+      (a, b) => String(a.nomor_body ?? '').localeCompare(String(b.nomor_body ?? ''))
     );
   }, [master.Armada, replaceTarget]);
 

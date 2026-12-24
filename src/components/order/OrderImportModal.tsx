@@ -172,16 +172,21 @@ export const OrderImportModal: React.FC<OrderImportModalProps> = ({
       const ws = wb.Sheets[wb.SheetNames[0]];
       const rawRows = XLSX.utils.sheet_to_json<Record<string, unknown>>(ws, { defval: '' });
 
-      const agencySet = new Set(master.Agency.map((a) => a.nama.trim().toLowerCase()));
-      const salesNameSet = new Set((master.Sales || []).map((s) => s.nama.trim().toLowerCase()));
+      const agencySet = new Set(master.Agency.map((a) => String(a.nama ?? '').trim().toLowerCase()));
+      const salesNameSet = new Set((master.Sales || []).map((s) => String(s.nama ?? '').trim().toLowerCase()));
       const salesNikSet = new Set(
-        (master.Sales || []).map((s) => s.nik.trim().toLowerCase()).filter(Boolean)
+        (master.Sales || []).map((s) => String(s.nik ?? '').trim().toLowerCase()).filter(Boolean)
       );
       const ruteSet = new Set(master.Rute.map((r) => String(r.kode_rute ?? '').trim().toUpperCase()));
-      const tipeSet = new Set(master.TipeBus.map((t) => t.nama.trim().toLowerCase()));
-      const armadaSet = new Set(master.Armada.map((a) => a.nomor_body_norm));
-      const mediaSet = new Set(master.Media.map((m) => m.nama.trim().toLowerCase()));
-      const existingOrderNoSet = new Set(orders.map((o) => o.no_order.trim().toUpperCase()));
+      const tipeMapByName = new Map(
+        master.TipeBus.map((t) => [String(t.nama ?? '').trim().toLowerCase(), t])
+      );
+      const jenisMapByLabel = new Map(
+        master.JenisBus.map((j) => [String(j.label ?? '').trim().toLowerCase(), j])
+      );
+      const armadaSet = new Set(master.Armada.map((a) => String(a.nomor_body_norm ?? '')));
+      const mediaSet = new Set(master.Media.map((m) => String(m.nama ?? '').trim().toLowerCase()));
+      const existingOrderNoSet = new Set(orders.map((o) => String(o.no_order ?? '').trim().toUpperCase()));
 
       const out: ParsedOrderRow[] = rawRows
         .map((raw, idx) => {
@@ -215,13 +220,19 @@ export const OrderImportModal: React.FC<OrderImportModalProps> = ({
           if (!agency) errors.push('Agency kosong');
           if (!brand) errors.push('Brand kosong');
           if (!rute) errors.push('Rute kosong');
-          if (!tipe_bus) errors.push('Tipe bus kosong');
+          if (!tipe_bus && !jenis_bus) errors.push('Tipe/jenis bus kosong');
           if (!nomor_body) errors.push('No. body kosong');
           if (!media) errors.push('Media kosong');
           if (!tanggal_awal) errors.push('Tgl awal tidak valid');
           if (!tanggal_akhir) errors.push('Tgl akhir tidak valid');
           if (tanggal_awal && tanggal_akhir && tanggal_akhir < tanggal_awal) {
             errors.push('Tgl akhir < tgl awal');
+          }
+
+          const matchedTipe = tipe_bus ? tipeMapByName.get(tipe_bus.toLowerCase()) : undefined;
+          const matchedJenis = jenis_bus ? jenisMapByLabel.get(jenis_bus.toLowerCase()) : undefined;
+          if (matchedTipe && matchedJenis && matchedJenis.tipe_bus_id !== matchedTipe.id) {
+            errors.push('Jenis bus tidak sesuai tipe bus');
           }
 
           const newMasters: string[] = [];
@@ -234,7 +245,8 @@ export const OrderImportModal: React.FC<OrderImportModalProps> = ({
             newMasters.push(`Sales: ${sales}`);
           }
           if (rute && !ruteSet.has(rute)) newMasters.push(`Rute: ${rute}`);
-          if (tipe_bus && !tipeSet.has(tipe_bus.toLowerCase())) newMasters.push(`Tipe: ${tipe_bus}`);
+          if (tipe_bus && !matchedTipe) newMasters.push(`Tipe: ${tipe_bus}`);
+          if (jenis_bus && !matchedJenis) newMasters.push(`Jenis: ${jenis_bus}`);
           const normBody = normalizeNomorBody(nomor_body);
           if (normBody && !armadaSet.has(normBody)) newMasters.push(`Armada: ${nomor_body}`);
           if (media) {
@@ -529,7 +541,8 @@ export const OrderImportModal: React.FC<OrderImportModalProps> = ({
                                 {row.data.nomor_body || '-'}
                               </div>
                               <div className="text-slate-500">
-                                Rute {row.data.rute || '-'} · {row.data.media || '-'}
+                                Rute {row.data.rute || '-'} · {row.data.tipe_bus || '-'}
+                                {row.data.jenis_bus ? ` · ${row.data.jenis_bus}` : ''} · {row.data.media || '-'}
                               </div>
                             </td>
                             <td className="py-2.5 px-3 tabular-nums whitespace-nowrap text-slate-600">

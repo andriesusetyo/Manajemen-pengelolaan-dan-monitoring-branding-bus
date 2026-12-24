@@ -150,6 +150,7 @@ export interface BarisOrder extends BaseEntity {
   brand: string;
   rute_id: string;
   tipe_bus_id: string;
+  jenis_bus_id?: string;
   media_ids: string[];
   jumlah_unit: number;
   tanggal_awal: string;

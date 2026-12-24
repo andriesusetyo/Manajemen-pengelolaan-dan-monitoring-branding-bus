@@ -116,6 +116,7 @@ export const OrderView: React.FC<OrderViewProps> = ({
   const salesMap = useMemo(() => new Map((master.Sales || []).map((s) => [s.id, s])), [master.Sales]);
   const ruteMap = useMemo(() => new Map(master.Rute.map((r) => [r.id, r])), [master.Rute]);
   const tipeMap = useMemo(() => new Map(master.TipeBus.map((t) => [t.id, t.nama])), [master.TipeBus]);
+  const jenisMap = useMemo(() => new Map(master.JenisBus.map((j) => [j.id, j.label])), [master.JenisBus]);
   const mediaMap = useMemo(() => new Map(master.Media.map((m) => [m.id, m.nama])), [master.Media]);
   const armadaMap = useMemo(() => new Map(master.Armada.map((a) => [a.id, a])), [master.Armada]);
 
@@ -324,7 +325,8 @@ export const OrderView: React.FC<OrderViewProps> = ({
                     <div className="flex flex-wrap items-baseline gap-x-2 gap-y-1">
                       <h3 className="text-base font-bold text-slate-900">{ln.brand}</h3>
                       <span className="text-xs text-slate-500">
-                        Rute {rt?.kode_rute || '?'} · {tipeMap.get(ln.tipe_bus_id) || '?'} ·{' '}
+                        Rute {rt?.kode_rute || '?'} · {tipeMap.get(ln.tipe_bus_id) || '?'}
+                        {ln.jenis_bus_id ? ` · ${jenisMap.get(ln.jenis_bus_id) || ln.jenis_bus_id}` : ''} ·{' '}
                         {ln.media_ids.map((m) => mediaMap.get(m) || m).join(', ')}
                       </span>
                     </div>
@@ -484,7 +486,11 @@ export const OrderView: React.FC<OrderViewProps> = ({
                     Pilih Nomor Body — {assigningBaris.brand}
                   </h3>
                   <p className="text-xs text-slate-500">
-                    Media: {assigningBaris.media_ids.map((m) => mediaMap.get(m) || m).join(', ')}
+                    {tipeMap.get(assigningBaris.tipe_bus_id) || '?'}
+                    {assigningBaris.jenis_bus_id
+                      ? ` · ${jenisMap.get(assigningBaris.jenis_bus_id) || assigningBaris.jenis_bus_id}`
+                      : ' · Semua Jenis Bus'}{' '}
+                    · Media: {assigningBaris.media_ids.map((m) => mediaMap.get(m) || m).join(', ')}
                   </p>
                 </div>
                 <button
@@ -503,6 +509,7 @@ export const OrderView: React.FC<OrderViewProps> = ({
                   barisOrders={barisOrders}
                   unitMedia={unitMedia}
                   tipeBusId={assigningBaris.tipe_bus_id}
+                  jenisBusId={assigningBaris.jenis_bus_id}
                   mediaIds={assigningBaris.media_ids}
                   selectedIds={pickedArmadaIds}
                   onChange={setPickedArmadaIds}

@@ -166,7 +166,7 @@ export function buildReportTable(
         }
         return true;
       })
-      .sort((a, b) => b.tanggal.localeCompare(a.tanggal));
+      .sort((a, b) => String(b.tanggal ?? '').localeCompare(String(a.tanggal ?? '')));
 
     return {
       title: 'Rincian Harian Tayang',
@@ -294,7 +294,7 @@ export function buildReportTable(
         if (filter.orderId && bo?.order_id !== filter.orderId) return false;
         return true;
       })
-      .sort((a, b) => b.tanggal.localeCompare(a.tanggal))
+      .sort((a, b) => String(b.tanggal ?? '').localeCompare(String(a.tanggal ?? '')))
       .map((b) => {
         const t = tugasMap.get(b.tugas_id);
         const bo = t ? boMap.get(t.baris_order_id) : undefined;
@@ -338,7 +338,7 @@ export function buildReportTable(
         }
         return true;
       })
-      .sort((a, b) => b.tanggal.localeCompare(a.tanggal))
+      .sort((a, b) => String(b.tanggal ?? '').localeCompare(String(a.tanggal ?? '')))
       .map((t) => {
         const um = umMap.get(t.unit_media_id);
         const bo = um ? boMap.get(um.baris_order_id) : undefined;

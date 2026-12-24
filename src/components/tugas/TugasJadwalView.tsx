@@ -18,6 +18,7 @@ import type {
   BootstrapData,
   FotoRecord,
   KunjunganGagal,
+  OrderRecord,
   RiwayatJadwal,
   Tugas,
   TugasJenis,
@@ -34,7 +35,7 @@ interface TugasJadwalViewProps {
   onTugasCreated: (tugas: Tugas) => void;
   onTugasUpdated: (tugas: Tugas, extra?: { riwayat?: RiwayatJadwal; gagal?: KunjunganGagal; unitMedia?: UnitMedia[] }) => void;
   onFotoAdded: (foto: FotoRecord) => void;
-  onBASubmitted: (res: { beritaAcara: BeritaAcaraRecord; tugas: Tugas; unitMedia?: UnitMedia[] }) => void;
+  onBASubmitted: (res: { beritaAcara: BeritaAcaraRecord; tugas: Tugas; unitMedia?: UnitMedia[]; order?: OrderRecord | null }) => void;
   onQueueChanged: () => void;
   onNotify: (type: 'success' | 'error' | 'info', text: string) => void;
 }
@@ -297,9 +298,16 @@ export const TugasJadwalView: React.FC<TugasJadwalViewProps> = ({
     if (!swapTarget) return [];
     const bo = boMap.get(swapTarget.baris_order_id);
     if (!bo) return [];
-    return getArmadaCandidates(master, orders, barisOrders, unitMedia, bo.tipe_bus_id, bo.media_ids, bo.id).filter(
-      (c) => c.armada.id !== swapTarget.armada_id
-    );
+    return getArmadaCandidates(
+      master,
+      orders,
+      barisOrders,
+      unitMedia,
+      bo.tipe_bus_id,
+      bo.media_ids,
+      bo.id,
+      bo.jenis_bus_id
+    ).filter((c) => c.armada.id !== swapTarget.armada_id);
   }, [swapTarget, boMap, master, orders, barisOrders, unitMedia]);
 
   return (
