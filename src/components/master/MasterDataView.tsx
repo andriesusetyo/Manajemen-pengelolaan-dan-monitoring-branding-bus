@@ -243,9 +243,14 @@ export const MasterDataView: React.FC<MasterDataViewProps> = ({
       const ruteId = String(editing.rute_id || '').trim();
       const tipeBusId = String(editing.tipe_bus_id || '').trim();
       const operatorId = String(editing.operator_id || '').trim();
-      const jumlah = Number(editing.jumlah ?? 0);
+      const jumlahRaw = String(editing.jumlah ?? '').trim();
+      const jumlah = Number(jumlahRaw);
       if (!ruteId || !tipeBusId || !operatorId) {
         onNotify('error', 'Rute, Tipe Bus, dan Operator wajib dipilih.');
+        return;
+      }
+      if (jumlahRaw === '' || !Number.isFinite(jumlah) || jumlah < 0) {
+        onNotify('error', 'Jumlah unit wajib diisi dengan angka minimal 0.');
         return;
       }
       payloadItem = {
@@ -254,8 +259,17 @@ export const MasterDataView: React.FC<MasterDataViewProps> = ({
         rute_id: ruteId,
         tipe_bus_id: tipeBusId,
         operator_id: operatorId,
-        jumlah: Number.isFinite(jumlah) && jumlah >= 0 ? Math.round(jumlah) : 0,
+        jumlah: Math.round(jumlah),
       };
+      setSaving(true);
+    } else if (activeTab === 'ChecklistNote') {
+      const urutanRaw = String(editing.urutan ?? '').trim();
+      const urutan = Number(urutanRaw);
+      if (urutanRaw === '' || !Number.isFinite(urutan) || urutan < 1) {
+        onNotify('error', 'Urutan wajib diisi dengan angka minimal 1.');
+        return;
+      }
+      payloadItem = { ...editing, urutan: Math.round(urutan) };
       setSaving(true);
     } else if (activeTab === 'Media') {
       const nextKat = addingCustomKategori
@@ -932,8 +946,10 @@ export const MasterDataView: React.FC<MasterDataViewProps> = ({
                       required
                       type="number"
                       min={0}
-                      value={Number(editing.jumlah ?? 0)}
-                      onChange={(e) => setEditing({ ...editing, jumlah: Number(e.target.value) })}
+                      step={1}
+                      value={editing.jumlah === '' || editing.jumlah === null || editing.jumlah === undefined ? '' : String(editing.jumlah)}
+                      onChange={(e) => setEditing({ ...editing, jumlah: e.target.value })}
+                      placeholder="0"
                       className="w-full rounded-lg border border-slate-300 px-3.5 py-2 text-sm tabular-nums min-h-[42px]"
                     />
                   </div>
@@ -1134,8 +1150,10 @@ export const MasterDataView: React.FC<MasterDataViewProps> = ({
                       required
                       type="number"
                       min={1}
-                      value={Number(editing.urutan ?? 1)}
-                      onChange={(e) => setEditing({ ...editing, urutan: Number(e.target.value) })}
+                      step={1}
+                      value={editing.urutan === '' || editing.urutan === null || editing.urutan === undefined ? '' : String(editing.urutan)}
+                      onChange={(e) => setEditing({ ...editing, urutan: e.target.value })}
+                      placeholder="1"
                       className="w-full rounded-lg border border-slate-300 px-3.5 py-2 text-sm tabular-nums min-h-[42px]"
                     />
                   </div>

@@ -13,7 +13,7 @@ interface DraftBaris {
   tipe_bus_id: string;
   operator_id: string;
   media_ids: string[];
-  jumlah_unit: number;
+  jumlah_unit: string;
   tanggal_awal: string;
   tanggal_akhir: string;
   pola_hari: 'HARI_KERJA' | 'SETIAP_HARI';
@@ -69,7 +69,7 @@ export const OrderWizardModal: React.FC<OrderWizardModalProps> = ({
     tipe_bus_id: '',
     operator_id: '',
     media_ids: [],
-    jumlah_unit: 1,
+    jumlah_unit: '1',
     tanggal_awal: today,
     tanggal_akhir: nextMonth,
     pola_hari: 'SETIAP_HARI',
@@ -128,6 +128,11 @@ export const OrderWizardModal: React.FC<OrderWizardModalProps> = ({
         onNotify('error', `Tanggal akhir pada Baris #${i + 1} tidak boleh sebelum tanggal awal.`);
         return false;
       }
+      const jumlahNum = Number(l.jumlah_unit);
+      if (l.jumlah_unit.trim() === '' || !Number.isFinite(jumlahNum) || jumlahNum < 1) {
+        onNotify('error', `Jumlah unit pada Baris #${i + 1} wajib diisi dengan angka minimal 1.`);
+        return false;
+      }
       if (l.target_tayang !== '' && (!Number.isFinite(Number(l.target_tayang)) || Number(l.target_tayang) < 1)) {
         onNotify('error', `Target tayang pada Baris #${i + 1} harus berupa angka minimal 1.`);
         return false;
@@ -153,7 +158,7 @@ export const OrderWizardModal: React.FC<OrderWizardModalProps> = ({
           tipe_bus_id: l.tipe_bus_id,
           operator_id: l.operator_id,
           media_ids: l.media_ids,
-          jumlah_unit: l.jumlah_unit,
+          jumlah_unit: Math.max(1, Math.round(Number(l.jumlah_unit))),
           tanggal_awal: l.tanggal_awal,
           tanggal_akhir: l.tanggal_akhir,
           pola_hari: l.pola_hari,
@@ -288,7 +293,7 @@ export const OrderWizardModal: React.FC<OrderWizardModalProps> = ({
                   ln.media_ids,
                   ln.operator_id
                 );
-                const diminta = ln.jumlah_unit;
+                const diminta = Math.max(0, Math.round(Number(ln.jumlah_unit) || 0));
                 const tersedia = avail.minTersedia;
                 const kurang = Math.max(0, diminta - tersedia);
 
@@ -414,8 +419,10 @@ export const OrderWizardModal: React.FC<OrderWizardModalProps> = ({
                         <input
                           type="number"
                           min={1}
+                          step={1}
                           value={ln.jumlah_unit}
-                          onChange={(e) => updateLine(ln.tempId, { jumlah_unit: Math.max(1, Number(e.target.value) || 1) })}
+                          onChange={(e) => updateLine(ln.tempId, { jumlah_unit: e.target.value })}
+                          placeholder="1"
                           className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm tabular-nums min-h-[40px]"
                         />
                       </div>
@@ -493,7 +500,7 @@ export const OrderWizardModal: React.FC<OrderWizardModalProps> = ({
                         {kurang > 0 && tersedia > 0 && (
                           <button
                             type="button"
-                            onClick={() => updateLine(ln.tempId, { jumlah_unit: tersedia })}
+                            onClick={() => updateLine(ln.tempId, { jumlah_unit: String(tersedia) })}
                             className="rounded-md border border-amber-400 bg-white px-3 py-1.5 text-xs font-semibold text-amber-950 hover:bg-amber-100 whitespace-nowrap shrink-0"
                           >
                             Penuhi sebagian ({tersedia} unit)
@@ -521,7 +528,7 @@ export const OrderWizardModal: React.FC<OrderWizardModalProps> = ({
                 return (
                   <div key={ln.tempId} className="space-y-2">
                     <h3 className="text-sm font-bold text-slate-900">
-                      Baris #{idx + 1}: {ln.brand} · Rute {rtKode} · {tpNama} · {opNama} ({ln.jumlah_unit} unit)
+                      Baris #{idx + 1}: {ln.brand} · Rute {rtKode} · {tpNama} · {opNama} ({Math.max(1, Math.round(Number(ln.jumlah_unit) || 0))} unit)
                     </h3>
                     <BodyNumberPicker
                       master={master}
@@ -533,7 +540,7 @@ export const OrderWizardModal: React.FC<OrderWizardModalProps> = ({
                       mediaIds={ln.media_ids}
                       selectedIds={ln.armada_ids}
                       onChange={(nextIds) => updateLine(ln.tempId, { armada_ids: nextIds })}
-                      maxSelect={ln.jumlah_unit}
+                      maxSelect={Math.max(1, Math.round(Number(ln.jumlah_unit) || 0))}
                     />
                   </div>
                 );
