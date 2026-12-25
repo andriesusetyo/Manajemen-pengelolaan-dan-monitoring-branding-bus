@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import { AlertTriangle, Plus, Trash2, Copy, X, ArrowRight, ArrowLeft, CheckCircle2 } from 'lucide-react';
 import type { BarisOrder, MasterDataMap, OrderRecord, UnitMedia } from '../../types';
 import { apiCall } from '../../lib/api';
@@ -43,11 +43,68 @@ export const OrderWizardModal: React.FC<OrderWizardModalProps> = ({
   const activeAgency = master.Agency.filter((a) => a.aktif);
   const activeSales = (master.Sales || []).filter((s) => s.aktif);
   const activeRute = master.Rute.filter((r) => r.aktif);
-  const activeTipe = master.TipeBus.filter((t) => t.aktif);
-  const activeOperator = master.Operator.filter((o) => o.aktif).sort((a, b) =>
-    String(a.nama ?? '').localeCompare(String(b.nama ?? ''), 'id', { numeric: true })
+  const activeTipeMap = useMemo(
+    () => new Map(master.TipeBus.filter((t) => t.aktif).map((t) => [t.id, t])),
+    [master.TipeBus]
+  );
+  const activeOperatorMap = useMemo(
+    () => new Map(master.Operator.filter((o) => o.aktif).map((o) => [o.id, o])),
+    [master.Operator]
   );
   const activeMedia = master.Media.filter((m) => m.aktif);
+
+  /**
+   * Menghitung daftar Tipe Bus dan Operator yang benar-benar memiliki sisa kuota > 0
+   * berdasarkan pasangan aktif di Renop dan dukungan MatriksMedia untuk rute + media terpilih.
+   */
+  const getAvailableOptions = (ruteId: string, mediaIds: string[]) => {
+    if (!ruteId || mediaIds.length === 0) {
+      return {
+        tipes: [] as Array<{ id: string; nama: string; totalTersedia: number }>,
+        operatorsByTipe: new Map<string, Array<{ id: string; nama: string; tersedia: number }>>(),
+      };
+    }
+
+    const pairKeys = new Set<string>();
+    const pairs: Array<{ tipeId: string; opId: string }> = [];
+    for (const rn of master.Renop) {
+      if (!rn.aktif || String(rn.rute_id ?? '').trim() !== ruteId) continue;
+      const tipeId = String(rn.tipe_bus_id ?? '').trim();
+      const opId = String(rn.operator_id ?? '').trim();
+      if (!tipeId || !opId) continue;
+      if (!activeTipeMap.has(tipeId) || !activeOperatorMap.has(opId)) continue;
+      const key = `${tipeId}|${opId}`;
+      if (pairKeys.has(key)) continue;
+      pairKeys.add(key);
+      pairs.push({ tipeId, opId });
+    }
+
+    const operatorsByTipe = new Map<string, Array<{ id: string; nama: string; tersedia: number }>>();
+    const tipeTotals = new Map<string, number>();
+
+    for (const { tipeId, opId } of pairs) {
+      const av = calcComboAvailability(master, barisOrders, unitMedia, ruteId, tipeId, mediaIds, opId);
+      if (av.minTersedia <= 0) continue;
+      const op = activeOperatorMap.get(opId)!;
+      if (!operatorsByTipe.has(tipeId)) operatorsByTipe.set(tipeId, []);
+      operatorsByTipe.get(tipeId)!.push({ id: opId, nama: op.nama, tersedia: av.minTersedia });
+      tipeTotals.set(tipeId, (tipeTotals.get(tipeId) || 0) + av.minTersedia);
+    }
+
+    operatorsByTipe.forEach((list) => {
+      list.sort((a, b) => String(a.nama).localeCompare(String(b.nama), 'id', { numeric: true }));
+    });
+
+    const tipes = Array.from(tipeTotals.entries())
+      .map(([id, totalTersedia]) => ({
+        id,
+        nama: activeTipeMap.get(id)!.nama,
+        totalTersedia,
+      }))
+      .sort((a, b) => String(a.nama).localeCompare(String(b.nama), 'id', { numeric: true }));
+
+    return { tipes, operatorsByTipe };
+  };
 
   const today = todayWIB();
   const nextMonth = (() => {
@@ -94,15 +151,92 @@ export const OrderWizardModal: React.FC<OrderWizardModalProps> = ({
     setLines((prev) => [...prev, copy]);
   };
 
+  const handleRuteChange = (ln: DraftBaris, nextRuteId: string) => {
+    if (ln.media_ids.length === 0 || !nextRuteId) {
+      const hadSelection = Boolean(ln.tipe_bus_id || ln.operator_id || ln.armada_ids.length);
+      updateLine(ln.tempId, {
+        rute_id: nextRuteId,
+        tipe_bus_id: '',
+        operator_id: '',
+        armada_ids: [],
+      });
+      if (hadSelection) {
+        onNotify('info', 'Pilihan Tipe Bus & Operator direset mengikuti perubahan rute.');
+      }
+      return;
+    }
+
+    const opts = getAvailableOptions(nextRuteId, ln.media_ids);
+    const nextOps = ln.tipe_bus_id ? opts.operatorsByTipe.get(ln.tipe_bus_id) || [] : [];
+    const tipeValid = Boolean(ln.tipe_bus_id && nextOps.length > 0);
+    const opValid = Boolean(tipeValid && ln.operator_id && nextOps.some((o) => o.id === ln.operator_id));
+
+    const nextTipeId = tipeValid ? ln.tipe_bus_id : '';
+    const nextOpId = opValid ? ln.operator_id : '';
+    const wasReset = (ln.tipe_bus_id && !tipeValid) || (ln.operator_id && !opValid);
+
+    updateLine(ln.tempId, {
+      rute_id: nextRuteId,
+      tipe_bus_id: nextTipeId,
+      operator_id: nextOpId,
+      armada_ids: [],
+    });
+
+    if (wasReset) {
+      onNotify('info', 'Tipe Bus / Operator direset karena tidak tersedia pada rute baru.');
+    }
+  };
+
   const toggleMedia = (tempId: string, mediaId: string) => {
-    setLines((prev) =>
-      prev.map((l) => {
-        if (l.tempId !== tempId) return l;
-        const exists = l.media_ids.includes(mediaId);
-        const nextMedia = exists ? l.media_ids.filter((m) => m !== mediaId) : [...l.media_ids, mediaId];
-        return { ...l, media_ids: nextMedia };
-      })
-    );
+    const ln = lines.find((l) => l.tempId === tempId);
+    if (!ln) return;
+    const exists = ln.media_ids.includes(mediaId);
+    const nextMedia = exists ? ln.media_ids.filter((m) => m !== mediaId) : [...ln.media_ids, mediaId];
+
+    if (!ln.rute_id || nextMedia.length === 0) {
+      const hadSelection = Boolean(ln.tipe_bus_id || ln.operator_id || ln.armada_ids.length);
+      updateLine(tempId, {
+        media_ids: nextMedia,
+        tipe_bus_id: '',
+        operator_id: '',
+        armada_ids: [],
+      });
+      if (hadSelection && nextMedia.length === 0) {
+        onNotify('info', 'Tipe Bus & Operator direset karena kombinasi media kosong.');
+      }
+      return;
+    }
+
+    const opts = getAvailableOptions(ln.rute_id, nextMedia);
+    const nextOps = ln.tipe_bus_id ? opts.operatorsByTipe.get(ln.tipe_bus_id) || [] : [];
+    const tipeValid = Boolean(ln.tipe_bus_id && nextOps.length > 0);
+    const opValid = Boolean(tipeValid && ln.operator_id && nextOps.some((o) => o.id === ln.operator_id));
+
+    const nextTipeId = tipeValid ? ln.tipe_bus_id : '';
+    const nextOpId = opValid ? ln.operator_id : '';
+    const wasReset = (ln.tipe_bus_id && !tipeValid) || (ln.operator_id && !opValid);
+
+    updateLine(tempId, {
+      media_ids: nextMedia,
+      tipe_bus_id: nextTipeId,
+      operator_id: nextOpId,
+      armada_ids: [],
+    });
+
+    if (wasReset) {
+      onNotify('info', 'Tipe Bus / Operator direset karena tidak tersedia pada kombinasi media baru.');
+    }
+  };
+
+  const handleTipeChange = (ln: DraftBaris, nextTipeId: string) => {
+    const opts = getAvailableOptions(ln.rute_id, ln.media_ids);
+    const nextOps = nextTipeId ? opts.operatorsByTipe.get(nextTipeId) || [] : [];
+    const opValid = Boolean(ln.operator_id && nextOps.some((o) => o.id === ln.operator_id));
+    updateLine(ln.tempId, {
+      tipe_bus_id: nextTipeId,
+      operator_id: opValid ? ln.operator_id : '',
+      armada_ids: [],
+    });
   };
 
   const handleAgencyChange = (id: string) => {
@@ -131,6 +265,23 @@ export const OrderWizardModal: React.FC<OrderWizardModalProps> = ({
       const jumlahNum = Number(l.jumlah_unit);
       if (l.jumlah_unit.trim() === '' || !Number.isFinite(jumlahNum) || jumlahNum < 1) {
         onNotify('error', `Jumlah unit pada Baris #${i + 1} wajib diisi dengan angka minimal 1.`);
+        return false;
+      }
+      const avail = calcComboAvailability(
+        master,
+        barisOrders,
+        unitMedia,
+        l.rute_id,
+        l.tipe_bus_id,
+        l.media_ids,
+        l.operator_id
+      );
+      if (avail.minTersedia <= 0) {
+        onNotify('error', `Kombinasi Rute, Media, Tipe Bus, dan Operator pada Baris #${i + 1} tidak tersedia (sisa 0 unit).`);
+        return false;
+      }
+      if (Math.round(jumlahNum) > avail.minTersedia) {
+        onNotify('error', `Jumlah unit pada Baris #${i + 1} (${Math.round(jumlahNum)}) melebihi sisa tersedia (${avail.minTersedia} unit).`);
         return false;
       }
       if (l.target_tayang !== '' && (!Number.isFinite(Number(l.target_tayang)) || Number(l.target_tayang) < 1)) {
@@ -284,6 +435,13 @@ export const OrderWizardModal: React.FC<OrderWizardModalProps> = ({
               </div>
 
               {lines.map((ln, idx) => {
+                const availOptions = getAvailableOptions(ln.rute_id, ln.media_ids);
+                const prereqReady = Boolean(ln.rute_id && ln.media_ids.length > 0);
+                const availableTipes = availOptions.tipes;
+                const availableOperators = ln.tipe_bus_id
+                  ? availOptions.operatorsByTipe.get(ln.tipe_bus_id) || []
+                  : [];
+
                 const avail = calcComboAvailability(
                   master,
                   barisOrders,
@@ -296,6 +454,23 @@ export const OrderWizardModal: React.FC<OrderWizardModalProps> = ({
                 const diminta = Math.max(0, Math.round(Number(ln.jumlah_unit) || 0));
                 const tersedia = avail.minTersedia;
                 const kurang = Math.max(0, diminta - tersedia);
+                const comboSelected = Boolean(prereqReady && ln.tipe_bus_id && ln.operator_id);
+                const tipePlaceholder = !ln.rute_id && ln.media_ids.length === 0
+                  ? 'Pilih Rute & Media dulu...'
+                  : !ln.rute_id
+                    ? 'Pilih Rute dulu...'
+                    : ln.media_ids.length === 0
+                      ? 'Pilih Kombinasi Media dulu...'
+                      : availableTipes.length === 0
+                        ? 'Tidak ada Tipe Bus tersedia'
+                        : 'Pilih Tipe Bus...';
+                const opPlaceholder = !prereqReady
+                  ? 'Pilih Rute & Media dulu...'
+                  : !ln.tipe_bus_id
+                    ? 'Pilih Tipe Bus dulu...'
+                    : availableOperators.length === 0
+                      ? 'Tidak ada Operator tersedia'
+                      : 'Pilih Operator...';
 
                 return (
                   <div key={ln.tempId} className="rounded-xl border border-slate-200 bg-slate-50/40 p-5 space-y-4">
@@ -326,7 +501,9 @@ export const OrderWizardModal: React.FC<OrderWizardModalProps> = ({
 
                     <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
                       <div className="lg:col-span-2">
-                        <label className="block text-xs font-medium text-slate-700 mb-1">Nama Brand</label>
+                        <label className="block text-xs font-medium text-slate-700 mb-1">
+                          Nama Brand <span className="text-red-600">*</span>
+                        </label>
                         <input
                           type="text"
                           value={ln.brand}
@@ -336,10 +513,12 @@ export const OrderWizardModal: React.FC<OrderWizardModalProps> = ({
                         />
                       </div>
                       <div className="lg:col-span-2">
-                        <label className="block text-xs font-medium text-slate-700 mb-1">Rute</label>
+                        <label className="block text-xs font-medium text-slate-700 mb-1">
+                          Rute <span className="text-red-600">*</span>
+                        </label>
                         <SearchableSelect
                           value={ln.rute_id}
-                          onChange={(e) => updateLine(ln.tempId, { rute_id: e.target.value })}
+                          onChange={(e) => handleRuteChange(ln, e.target.value)}
                           className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm min-h-[40px]"
                         >
                           <option value="">Pilih Rute...</option>
@@ -348,50 +527,12 @@ export const OrderWizardModal: React.FC<OrderWizardModalProps> = ({
                           ))}
                         </SearchableSelect>
                       </div>
-                      <div className="lg:col-span-2">
-                        <label className="block text-xs font-medium text-slate-700 mb-1">
-                          Tipe Bus <span className="text-red-600">*</span>
-                        </label>
-                        <SearchableSelect
-                          value={ln.tipe_bus_id}
-                          onChange={(e) => {
-                            updateLine(ln.tempId, {
-                              tipe_bus_id: e.target.value,
-                              armada_ids: [],
-                            });
-                          }}
-                          className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm min-h-[40px]"
-                        >
-                          <option value="">Pilih Tipe Bus...</option>
-                          {activeTipe.map((t) => (
-                            <option key={t.id} value={t.id}>{t.nama}</option>
-                          ))}
-                        </SearchableSelect>
-                      </div>
-                      <div className="lg:col-span-2">
-                        <label className="block text-xs font-medium text-slate-700 mb-1">
-                          Operator <span className="text-red-600">*</span>
-                        </label>
-                        <SearchableSelect
-                          value={ln.operator_id}
-                          onChange={(e) => {
-                            updateLine(ln.tempId, {
-                              operator_id: e.target.value,
-                              armada_ids: [],
-                            });
-                          }}
-                          className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm min-h-[40px]"
-                        >
-                          <option value="">Pilih Operator...</option>
-                          {activeOperator.map((o) => (
-                            <option key={o.id} value={o.id}>{o.nama}</option>
-                          ))}
-                        </SearchableSelect>
-                      </div>
                     </div>
 
                     <div>
-                      <span className="block text-xs font-medium text-slate-700 mb-1.5">Kombinasi Media</span>
+                      <span className="block text-xs font-medium text-slate-700 mb-1.5">
+                        Kombinasi Media (Jenis Iklan) <span className="text-red-600">*</span>
+                      </span>
                       <div className="flex flex-wrap gap-2">
                         {activeMedia.map((m) => {
                           const checked = ln.media_ids.includes(m.id);
@@ -412,6 +553,59 @@ export const OrderWizardModal: React.FC<OrderWizardModalProps> = ({
                         })}
                       </div>
                     </div>
+
+                    <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+                      <div className="lg:col-span-2">
+                        <label className="block text-xs font-medium text-slate-700 mb-1">
+                          Tipe Bus <span className="text-red-600">*</span>
+                        </label>
+                        <SearchableSelect
+                          value={ln.tipe_bus_id}
+                          disabled={!prereqReady || availableTipes.length === 0}
+                          onChange={(e) => handleTipeChange(ln, e.target.value)}
+                          className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm min-h-[40px] disabled:bg-slate-100 disabled:text-slate-500"
+                        >
+                          <option value="">{tipePlaceholder}</option>
+                          {availableTipes.map((t) => (
+                            <option key={t.id} value={t.id}>
+                              {t.nama} (sisa {t.totalTersedia} unit)
+                            </option>
+                          ))}
+                        </SearchableSelect>
+                      </div>
+                      <div className="lg:col-span-2">
+                        <label className="block text-xs font-medium text-slate-700 mb-1">
+                          Operator <span className="text-red-600">*</span>
+                        </label>
+                        <SearchableSelect
+                          value={ln.operator_id}
+                          disabled={!prereqReady || !ln.tipe_bus_id || availableOperators.length === 0}
+                          onChange={(e) => {
+                            updateLine(ln.tempId, {
+                              operator_id: e.target.value,
+                              armada_ids: [],
+                            });
+                          }}
+                          className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm min-h-[40px] disabled:bg-slate-100 disabled:text-slate-500"
+                        >
+                          <option value="">{opPlaceholder}</option>
+                          {availableOperators.map((o) => (
+                            <option key={o.id} value={o.id}>
+                              {o.nama} (sisa {o.tersedia} unit)
+                            </option>
+                          ))}
+                        </SearchableSelect>
+                      </div>
+                    </div>
+
+                    {prereqReady && availableTipes.length === 0 && (
+                      <div className="rounded-lg border border-red-200 bg-red-50 px-4 py-2.5 text-xs text-red-800 flex items-start gap-2">
+                        <AlertTriangle className="h-4 w-4 shrink-0 mt-0.5 text-red-700" aria-hidden="true" />
+                        <span>
+                          Tidak ada unit Tipe Bus &amp; Operator yang tersedia untuk kombinasi rute dan media ini. Pilih rute atau kombinasi media lain.
+                        </span>
+                      </div>
+                    )}
 
                     <div className="grid grid-cols-2 lg:grid-cols-5 gap-3">
                       <div>
@@ -471,7 +665,7 @@ export const OrderWizardModal: React.FC<OrderWizardModalProps> = ({
                     </div>
 
                     {/* Ringkasan Ketersediaan Langsung */}
-                    {ln.media_ids.length > 0 && (
+                    {comboSelected && (
                       <div
                         className={`rounded-lg border px-4 py-3 text-xs flex flex-col sm:flex-row sm:items-center justify-between gap-2 ${
                           kurang > 0
