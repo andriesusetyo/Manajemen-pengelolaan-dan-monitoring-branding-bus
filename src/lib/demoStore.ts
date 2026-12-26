@@ -1295,11 +1295,12 @@ export async function demoDispatch<T>(
     }
 
     if (item.id) {
-      const idx = list.findIndex((r) => r.id === item.id);
+      const targetId = String(item.id).trim();
+      const idx = list.findIndex((r) => String(r.id ?? '').trim() === targetId);
       if (idx === -1) return { ok: false, data: null, error: 'Data tidak ditemukan.' };
       const oldCopy = JSON.stringify(list[idx]);
-      list[idx] = { ...list[idx], ...item, updated_at: now };
-      pushAudit(state, user.username, entity, String(item.id), 'UPDATE', oldCopy, JSON.stringify(list[idx]), String(payload.alasan || 'Perubahan master data'));
+      list[idx] = { ...list[idx], ...item, id: list[idx].id, updated_at: now };
+      pushAudit(state, user.username, entity, targetId, 'UPDATE', oldCopy, JSON.stringify(list[idx]), String(payload.alasan || 'Perubahan master data'));
       return { ok: true, data: clone(list[idx]) as T, error: null };
     } else {
       const created = {

@@ -303,11 +303,46 @@ export const MasterDataView: React.FC<MasterDataViewProps> = ({
       }
     }
 
-    const exists = rawRows.some((r) => r.id === res.data!.id);
+    const savedId = String(res.data.id ?? '').trim();
+    const exists = rawRows.some((r) => String(r.id ?? '').trim() === savedId);
     const nextRows = exists
-      ? rawRows.map((r) => (r.id === res.data!.id ? res.data! : r))
+      ? rawRows.map((r) => (String(r.id ?? '').trim() === savedId ? res.data! : r))
       : [...rawRows, res.data!];
     onReplaceEntity(activeTab, nextRows);
+
+    // Pastikan server benar-benar menyimpan field relasi utama (mis. mencegah sukses palsu bila Code.gs live belum di-redeploy)
+    if (activeTab === 'Renop') {
+      const savedRute = String(res.data.rute_id ?? '').trim();
+      const savedTipe = String(res.data.tipe_bus_id ?? '').trim();
+      const savedOp = String(res.data.operator_id ?? '').trim();
+      const savedJumlah = Number(res.data.jumlah ?? NaN);
+      if (
+        savedRute !== String(payloadItem.rute_id ?? '').trim() ||
+        savedTipe !== String(payloadItem.tipe_bus_id ?? '').trim() ||
+        savedOp !== String(payloadItem.operator_id ?? '').trim() ||
+        savedJumlah !== Number(payloadItem.jumlah)
+      ) {
+        onNotify(
+          'error',
+          'Perubahan Renop (termasuk Operator/Tipe Bus) belum tersimpan di server. Deploy ulang backend Code.gs ke versi terbaru (Manage deployments → Edit → New version) dan pastikan tab Renop memiliki kolom tipe_bus_id & operator_id.'
+        );
+        return;
+      }
+    } else if (activeTab === 'Armada') {
+      const savedTipe = String(res.data.tipe_bus_id ?? '').trim();
+      const savedOp = String(res.data.operator_id ?? '').trim();
+      if (
+        savedTipe !== String(payloadItem.tipe_bus_id ?? '').trim() ||
+        savedOp !== String(payloadItem.operator_id ?? '').trim()
+      ) {
+        onNotify(
+          'error',
+          'Perubahan Armada (Tipe Bus/Operator) belum tersimpan di server. Deploy ulang backend Code.gs ke versi terbaru dan pastikan tab Armada memiliki kolom tipe_bus_id & operator_id.'
+        );
+        return;
+      }
+    }
+
     setEditing(null);
     setAddingCustomKategori(false);
     setCustomMediaKategoriInput('');
@@ -834,12 +869,12 @@ export const MasterDataView: React.FC<MasterDataViewProps> = ({
                     <SearchableSelect
                       required
                       value={String(editing.tipe_bus_id || '')}
-                      onChange={(e) => setEditing({ ...editing, tipe_bus_id: e.target.value })}
+                      onChange={(e) => setEditing((prev) => (prev ? { ...prev, tipe_bus_id: e.target.value } : prev))}
                       className="w-full rounded-lg border border-slate-300 px-3.5 py-2 text-sm min-h-[42px]"
                     >
                       <option value="">Pilih Tipe Bus...</option>
                       {master.TipeBus.filter((t) => isRowActive(t.aktif)).map((t) => (
-                        <option key={t.id} value={t.id}>{t.nama}</option>
+                        <option key={String(t.id)} value={String(t.id ?? '').trim()}>{t.nama}</option>
                       ))}
                     </SearchableSelect>
                   </div>
@@ -848,12 +883,12 @@ export const MasterDataView: React.FC<MasterDataViewProps> = ({
                     <SearchableSelect
                       required
                       value={String(editing.operator_id || '')}
-                      onChange={(e) => setEditing({ ...editing, operator_id: e.target.value })}
+                      onChange={(e) => setEditing((prev) => (prev ? { ...prev, operator_id: e.target.value } : prev))}
                       className="w-full rounded-lg border border-slate-300 px-3.5 py-2 text-sm min-h-[42px]"
                     >
                       <option value="">Pilih Operator...</option>
                       {master.Operator.filter((o) => isRowActive(o.aktif)).map((o) => (
-                        <option key={o.id} value={o.id}>{o.nama}</option>
+                        <option key={String(o.id)} value={String(o.id ?? '').trim()}>{o.nama}</option>
                       ))}
                     </SearchableSelect>
                   </div>
@@ -903,12 +938,12 @@ export const MasterDataView: React.FC<MasterDataViewProps> = ({
                     <SearchableSelect
                       required
                       value={String(editing.rute_id || '')}
-                      onChange={(e) => setEditing({ ...editing, rute_id: e.target.value })}
+                      onChange={(e) => setEditing((prev) => (prev ? { ...prev, rute_id: e.target.value } : prev))}
                       className="w-full rounded-lg border border-slate-300 px-3.5 py-2 text-sm min-h-[42px]"
                     >
                       <option value="">Pilih Rute...</option>
                       {master.Rute.filter((r) => isRowActive(r.aktif)).map((r) => (
-                        <option key={r.id} value={r.id}>{r.kode_rute} — {r.nama_rute}</option>
+                        <option key={String(r.id)} value={String(r.id ?? '').trim()}>{r.kode_rute} — {r.nama_rute}</option>
                       ))}
                     </SearchableSelect>
                   </div>
@@ -917,12 +952,12 @@ export const MasterDataView: React.FC<MasterDataViewProps> = ({
                     <SearchableSelect
                       required
                       value={String(editing.tipe_bus_id || '')}
-                      onChange={(e) => setEditing({ ...editing, tipe_bus_id: e.target.value })}
+                      onChange={(e) => setEditing((prev) => (prev ? { ...prev, tipe_bus_id: e.target.value } : prev))}
                       className="w-full rounded-lg border border-slate-300 px-3.5 py-2 text-sm min-h-[42px]"
                     >
                       <option value="">Pilih Tipe Bus...</option>
                       {master.TipeBus.filter((t) => isRowActive(t.aktif)).map((t) => (
-                        <option key={t.id} value={t.id}>{t.nama}</option>
+                        <option key={String(t.id)} value={String(t.id ?? '').trim()}>{t.nama}</option>
                       ))}
                     </SearchableSelect>
                   </div>
@@ -931,12 +966,12 @@ export const MasterDataView: React.FC<MasterDataViewProps> = ({
                     <SearchableSelect
                       required
                       value={String(editing.operator_id || '')}
-                      onChange={(e) => setEditing({ ...editing, operator_id: e.target.value })}
+                      onChange={(e) => setEditing((prev) => (prev ? { ...prev, operator_id: e.target.value } : prev))}
                       className="w-full rounded-lg border border-slate-300 px-3.5 py-2 text-sm min-h-[42px]"
                     >
                       <option value="">Pilih Operator...</option>
                       {master.Operator.filter((o) => isRowActive(o.aktif)).map((o) => (
-                        <option key={o.id} value={o.id}>{o.nama}</option>
+                        <option key={String(o.id)} value={String(o.id ?? '').trim()}>{o.nama}</option>
                       ))}
                     </SearchableSelect>
                   </div>

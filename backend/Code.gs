@@ -1920,19 +1920,26 @@ function handleSaveMaster(user, payload) {
     var cleanData = {};
     for (var i = 0; i < allowedFields.length; i++) {
       var f = allowedFields[i];
-      if (item.hasOwnProperty(f)) cleanData[f] = item[f];
+      if (Object.prototype.hasOwnProperty.call(item, f)) cleanData[f] = item[f];
     }
 
     if (item.id) {
-      var oldRow = getRowById(entity, item.id);
+      var targetId = String(item.id).trim();
+      var oldRow = getRowById(entity, targetId);
       if (!oldRow) {
         return { ok: false, data: null, error: 'Data tidak ditemukan.' };
       }
       cleanData.updated_at = now;
-      updateRowById(entity, item.id, cleanData);
+      var updatedOk = updateRowById(entity, targetId, cleanData);
+      if (!updatedOk) {
+        return { ok: false, data: null, error: 'Gagal memperbarui data pada spreadsheet (ID tidak cocok).' };
+      }
       invalidateEntityCache(entity);
-      var updated = getRowById(entity, item.id);
-      writeAudit(user.username, entity, item.id, 'UPDATE', JSON.stringify(oldRow), JSON.stringify(updated), payload.alasan || 'Perubahan master data');
+      var updated = getRowById(entity, targetId);
+      if (!updated) {
+        return { ok: false, data: null, error: 'Data setelah pembaruan tidak dapat dibaca kembali.' };
+      }
+      writeAudit(user.username, entity, targetId, 'UPDATE', JSON.stringify(oldRow), JSON.stringify(updated), payload.alasan || 'Perubahan master data');
       return { ok: true, data: updated, error: null };
     } else {
       var newRec = buildBaseRecord(user.username, now, cleanData);
@@ -2851,30 +2858,58 @@ function ensureSheetAndHeaders(name) {
     return sheet;
   }
   var lastCol = Math.max(sheet.getLastColumn(), 1);
-  if (lastCol < headers.length) {
-    var existingHeaders = sheet.getRange(1, 1, 1, lastCol).getValues()[0];
-    var missing = headers.slice(existingHeaders.length);
-    if (missing.length > 0) {
-      sheet.getRange(1, existingHeaders.length + 1, 1, missing.length).setValues([missing]);
+  var existingHeaders = sheet.getRange(1, 1, 1, lastCol).getValues()[0];
+  var existingLower = {};
+  for (var eh = 0; eh < existingHeaders.length; eh++) {
+    var hKey = String(existingHeaders[eh] || '').trim().toLowerCase();
+    if (hKey) existingLower[hKey] = true;
+  }
+  var missing = [];
+  for (var hi = 0; hi < headers.length; hi++) {
+    if (!existingLower[String(headers[hi]).trim().toLowerCase()]) {
+      missing.push(headers[hi]);
     }
   }
+  if (missing.length > 0) {
+    sheet.getRange(1, existingHeaders.length + 1, 1, missing.length).setValues([missing]);
+  }
   return sheet;
+}
+
+function getSheetColumnInfo(sheet, headers) {
+  var lastCol = Math.max(sheet.getLastColumn(), headers.length, 1);
+  var headerRow = sheet.getRange(1, 1, 1, lastCol).getValues()[0];
+  var nameToIdx = {};
+  for (var c = 0; c < headerRow.length; c++) {
+    var key = String(headerRow[c] || '').trim().toLowerCase();
+    if (key && !Object.prototype.hasOwnProperty.call(nameToIdx, key)) nameToIdx[key] = c;
+  }
+  var colIndices = {};
+  for (var i = 0; i < headers.length; i++) {
+    var h = headers[i];
+    var hLow = String(h).trim().toLowerCase();
+    colIndices[h] = Object.prototype.hasOwnProperty.call(nameToIdx, hLow) ? nameToIdx[hLow] : i;
+  }
+  return { totalCols: headerRow.length, colIndices: colIndices };
 }
 
 function readSheetRaw(name) {
   var sheet = ensureSheetAndHeaders(name);
   if (!sheet || sheet.getLastRow() <= 1) return [];
   var headers = SCHEMAS[name];
-  var values = sheet.getRange(2, 1, sheet.getLastRow() - 1, headers.length).getValues();
+  var colInfo = getSheetColumnInfo(sheet, headers);
+  var values = sheet.getRange(2, 1, sheet.getLastRow() - 1, colInfo.totalCols).getValues();
+  var idCol = colInfo.colIndices.id !== undefined ? colInfo.colIndices.id : 0;
   var out = [];
   for (var i = 0; i < values.length; i++) {
     var row = values[i];
-    if (!row[0] && row[0] !== 0) continue;
+    if (!row[idCol] && row[idCol] !== 0) continue;
     var obj = {};
     for (var c = 0; c < headers.length; c++) {
-      var val = row[c];
+      var h = headers[c];
+      var val = row[colInfo.colIndices[h]];
       if (val instanceof Date) val = val.toISOString();
-      obj[headers[c]] = val;
+      obj[h] = val;
     }
     out.push(obj);
   }
@@ -2885,30 +2920,40 @@ function appendRows(name, records) {
   if (!records || records.length === 0) return;
   var sheet = ensureSheetAndHeaders(name);
   var headers = SCHEMAS[name];
+  var colInfo = getSheetColumnInfo(sheet, headers);
   var matrix = records.map(function (rec) {
-    return headers.map(function (h) {
-      return rec.hasOwnProperty(h) && rec[h] !== undefined && rec[h] !== null ? rec[h] : '';
-    });
+    var rowArr = new Array(colInfo.totalCols);
+    for (var k = 0; k < colInfo.totalCols; k++) rowArr[k] = '';
+    for (var c = 0; c < headers.length; c++) {
+      var h = headers[c];
+      rowArr[colInfo.colIndices[h]] = Object.prototype.hasOwnProperty.call(rec, h) && rec[h] !== undefined && rec[h] !== null ? rec[h] : '';
+    }
+    return rowArr;
   });
   var startRow = Math.max(sheet.getLastRow() + 1, 2);
-  sheet.getRange(startRow, 1, matrix.length, headers.length).setValues(matrix);
+  sheet.getRange(startRow, 1, matrix.length, colInfo.totalCols).setValues(matrix);
   SpreadsheetApp.flush();
 }
 
 function writeAllRows(name, records) {
   var sheet = ensureSheetAndHeaders(name);
   var headers = SCHEMAS[name];
+  var colInfo = getSheetColumnInfo(sheet, headers);
   var lastRow = sheet.getLastRow();
   if (lastRow > 1) {
-    sheet.getRange(2, 1, lastRow - 1, headers.length).clearContent();
+    sheet.getRange(2, 1, lastRow - 1, colInfo.totalCols).clearContent();
   }
   if (records && records.length > 0) {
     var matrix = records.map(function (rec) {
-      return headers.map(function (h) {
-        return rec.hasOwnProperty(h) && rec[h] !== undefined && rec[h] !== null ? rec[h] : '';
-      });
+      var rowArr = new Array(colInfo.totalCols);
+      for (var k = 0; k < colInfo.totalCols; k++) rowArr[k] = '';
+      for (var c = 0; c < headers.length; c++) {
+        var h = headers[c];
+        rowArr[colInfo.colIndices[h]] = Object.prototype.hasOwnProperty.call(rec, h) && rec[h] !== undefined && rec[h] !== null ? rec[h] : '';
+      }
+      return rowArr;
     });
-    sheet.getRange(2, 1, matrix.length, headers.length).setValues(matrix);
+    sheet.getRange(2, 1, matrix.length, colInfo.totalCols).setValues(matrix);
   }
   SpreadsheetApp.flush();
 }
@@ -3010,27 +3055,35 @@ function backfillTipeAndOperatorFromLegacyJenis() {
 }
 
 function getRowById(name, id) {
+  var targetId = String(id === undefined || id === null ? '' : id).trim();
+  if (!targetId) return null;
   var rows = readSheetRaw(name);
   for (var i = 0; i < rows.length; i++) {
-    if (rows[i].id === id) return rows[i];
+    if (String(rows[i].id === undefined || rows[i].id === null ? '' : rows[i].id).trim() === targetId) return rows[i];
   }
   return null;
 }
 
 function updateRowById(name, id, patch) {
-  var ss = SpreadsheetApp.getActiveSpreadsheet();
-  var sheet = ss.getSheetByName(name);
+  var targetId = String(id === undefined || id === null ? '' : id).trim();
+  if (!targetId) return false;
+  var sheet = ensureSheetAndHeaders(name);
   if (!sheet || sheet.getLastRow() <= 1) return false;
   var headers = SCHEMAS[name];
-  var range = sheet.getRange(2, 1, sheet.getLastRow() - 1, headers.length);
+  var colInfo = getSheetColumnInfo(sheet, headers);
+  var idCol = colInfo.colIndices.id !== undefined ? colInfo.colIndices.id : 0;
+  var range = sheet.getRange(2, 1, sheet.getLastRow() - 1, colInfo.totalCols);
   var values = range.getValues();
   for (var i = 0; i < values.length; i++) {
-    if (values[i][0] === id) {
+    if (String(values[i][idCol] === undefined || values[i][idCol] === null ? '' : values[i][idCol]).trim() === targetId) {
       for (var c = 0; c < headers.length; c++) {
         var h = headers[c];
-        if (patch.hasOwnProperty(h)) values[i][c] = patch[h];
+        if (Object.prototype.hasOwnProperty.call(patch, h)) {
+          values[i][colInfo.colIndices[h]] = patch[h];
+        }
       }
-      sheet.getRange(i + 2, 1, 1, headers.length).setValues([values[i]]);
+      sheet.getRange(i + 2, 1, 1, colInfo.totalCols).setValues([values[i]]);
+      SpreadsheetApp.flush();
       return true;
     }
   }
