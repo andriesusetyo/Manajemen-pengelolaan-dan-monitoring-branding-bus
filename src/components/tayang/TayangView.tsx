@@ -90,6 +90,7 @@ export const TayangView: React.FC<TayangViewProps> = ({ data, onPatch, onNotify 
   // Verifikasi filter state
   const [statusFilter, setStatusFilter] = useState<'SEMUA' | TayangStatus>('DRAFT');
   const [anomaliFilter, setAnomaliFilter] = useState<'SEMUA' | TayangAnomali>('SEMUA');
+  const [operatorFilter, setOperatorFilter] = useState('');
   const [searchVerif, setSearchVerif] = useState('');
   const [verifying, setVerifying] = useState(false);
 
@@ -133,6 +134,14 @@ export const TayangView: React.FC<TayangViewProps> = ({ data, onPatch, onNotify 
   const umMap = useMemo(() => new Map(unitMedia.map((u) => [u.id, u])), [unitMedia]);
   const boMap = useMemo(() => new Map(barisOrders.map((b) => [b.id, b])), [barisOrders]);
   const armadaMap = useMemo(() => new Map(master.Armada.map((a) => [a.id, a])), [master.Armada]);
+  const operatorMap = useMemo(() => new Map(master.Operator.map((o) => [o.id, o.nama])), [master.Operator]);
+  const activeOperators = useMemo(
+    () =>
+      master.Operator.filter((o) => o.aktif).sort((a, b) =>
+        String(a.nama ?? '').localeCompare(String(b.nama ?? ''), 'id', { numeric: true })
+      ),
+    [master.Operator]
+  );
   const ruteMap = useMemo(() => new Map(master.Rute.map((r) => [r.id, r])), [master.Rute]);
   const alasanMap = useMemo(() => new Map(master.AlasanPerubahan.map((a) => [a.id, a.nama])), [master.AlasanPerubahan]);
 
@@ -181,18 +190,22 @@ export const TayangView: React.FC<TayangViewProps> = ({ data, onPatch, onNotify 
       .filter((t) => (statusFilter === 'SEMUA' ? true : t.status === statusFilter))
       .filter((t) => (anomaliFilter === 'SEMUA' ? true : t.anomali === anomaliFilter))
       .filter((t) => {
-        if (!q) return true;
         const um = umMap.get(t.unit_media_id);
         const bo = um ? boMap.get(um.baris_order_id) : undefined;
-        const bus = um ? armadaMap.get(um.armada_id)?.nomor_body || '' : '';
+        const bus = um ? armadaMap.get(um.armada_id) : undefined;
+        const opId = bus?.operator_id || bo?.operator_id || '';
+        if (operatorFilter && opId !== operatorFilter) return false;
+        if (!q) return true;
+        const opNama = opId ? operatorMap.get(opId) || '' : '';
         return (
-          bus.toLowerCase().includes(q) ||
+          (bus?.nomor_body || '').toLowerCase().includes(q) ||
+          opNama.toLowerCase().includes(q) ||
           (bo?.brand || '').toLowerCase().includes(q) ||
           t.tanggal.includes(q)
         );
       })
       .sort((a, b) => String(b.tanggal ?? '').localeCompare(String(a.tanggal ?? '')));
-  }, [tayangList, statusFilter, anomaliFilter, searchVerif, umMap, boMap, armadaMap]);
+  }, [tayangList, statusFilter, anomaliFilter, operatorFilter, searchVerif, umMap, boMap, armadaMap, operatorMap]);
 
   const filteredMonitoring = useMemo(() => {
     const q = searchMon.trim().toLowerCase();
@@ -950,13 +963,24 @@ export const TayangView: React.FC<TayangViewProps> = ({ data, onPatch, onNotify 
                 <option value="RUTE_BERBEDA">Rute Berbeda</option>
                 <option value="HANYA_REALISASI">Hanya Realisasi</option>
               </SearchableSelect>
-              <div className="relative min-w-[180px]">
+              <SearchableSelect
+                value={operatorFilter}
+                onChange={(e) => setOperatorFilter(e.target.value)}
+                className="rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs min-h-[38px]"
+                aria-label="Filter Operator"
+              >
+                <option value="">Semua Operator</option>
+                {activeOperators.map((o) => (
+                  <option key={o.id} value={o.id}>{o.nama}</option>
+                ))}
+              </SearchableSelect>
+              <div className="relative min-w-[200px]">
                 <Search className="h-3.5 w-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" aria-hidden="true" />
                 <input
                   type="search"
                   value={searchVerif}
                   onChange={(e) => setSearchVerif(e.target.value)}
-                  placeholder="Cari body / brand / tgl"
+                  placeholder="Cari body / operator / brand / tgl"
                   className="w-full rounded-lg border border-slate-300 bg-white pl-8 pr-3 py-1.5 text-xs min-h-[38px]"
                 />
               </div>
@@ -985,6 +1009,7 @@ export const TayangView: React.FC<TayangViewProps> = ({ data, onPatch, onNotify 
                     <tr>
                       <th className="px-4 py-2.5">Tanggal</th>
                       <th className="px-4 py-2.5">No. Body / Brand</th>
+                      <th className="px-4 py-2.5">Operator</th>
                       <th className="px-4 py-2.5">Rute</th>
                       <th className="px-4 py-2.5">Sumber</th>
                       <th className="px-4 py-2.5 text-right">Trip</th>
@@ -997,7 +1022,10 @@ export const TayangView: React.FC<TayangViewProps> = ({ data, onPatch, onNotify 
                     {filteredTayang.slice(0, 150).map((row) => {
                       const um = umMap.get(row.unit_media_id);
                       const bo = um ? boMap.get(um.baris_order_id) : undefined;
-                      const bus = um ? armadaMap.get(um.armada_id)?.nomor_body || '-' : '-';
+                      const busRec = um ? armadaMap.get(um.armada_id) : undefined;
+                      const bus = busRec?.nomor_body || '-';
+                      const opId = busRec?.operator_id || bo?.operator_id || '';
+                      const opNama = opId ? operatorMap.get(opId) || '-' : '-';
                       const rt = bo ? ruteMap.get(bo.rute_id)?.kode_rute || '-' : '-';
                       return (
                         <tr key={row.id}>
@@ -1006,6 +1034,7 @@ export const TayangView: React.FC<TayangViewProps> = ({ data, onPatch, onNotify 
                             <span className="font-mono font-bold text-[#0F4880]">{bus}</span>
                             <span className="block text-[11px] text-slate-500">{bo?.brand || '-'}</span>
                           </td>
+                          <td className="px-4 py-2.5 text-slate-700 font-medium">{opNama}</td>
                           <td className="px-4 py-2.5 text-slate-700">
                             {rt}
                             {row.rute_lain && (
