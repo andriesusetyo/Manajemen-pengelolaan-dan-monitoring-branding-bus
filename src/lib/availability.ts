@@ -38,26 +38,31 @@ export function isMediaSupported(
   operatorId: string,
   mediaId: string
 ): boolean {
+  const tbId = String(tipeBusId ?? '').trim();
   const opId = String(operatorId ?? '').trim();
+  const mdId = String(mediaId ?? '').trim();
+  const isRowActive = (v: unknown) =>
+    v === true || v === 1 || String(v ?? '').trim().toLowerCase() === 'true';
+
   if (opId) {
     const override = master.MatriksMedia.find(
       (m) =>
-        m.aktif &&
-        m.tipe_bus_id === tipeBusId &&
+        isRowActive(m.aktif) &&
+        String(m.tipe_bus_id ?? '').trim() === tbId &&
         String(m.operator_id ?? '').trim() === opId &&
-        m.media_id === mediaId
+        String(m.media_id ?? '').trim() === mdId
     );
-    if (override) return Boolean(override.tersedia);
+    if (override) return isRowActive(override.tersedia);
   }
 
   const fallback = master.MatriksMedia.find(
     (m) =>
-      m.aktif &&
-      m.tipe_bus_id === tipeBusId &&
+      isRowActive(m.aktif) &&
+      String(m.tipe_bus_id ?? '').trim() === tbId &&
       !String(m.operator_id ?? '').trim() &&
-      m.media_id === mediaId
+      String(m.media_id ?? '').trim() === mdId
   );
-  return fallback ? Boolean(fallback.tersedia) : false;
+  return fallback ? isRowActive(fallback.tersedia) : false;
 }
 
 /**
@@ -93,33 +98,43 @@ export function calcAvailability(
   mediaId: string,
   operatorId?: string
 ): { totalRenop: number; terisi: number; tersedia: number } {
+  const targetRuteId = String(ruteId ?? '').trim();
+  const targetTipeId = String(tipeBusId ?? '').trim();
+  const targetMediaId = String(mediaId ?? '').trim();
   const targetOpId = String(operatorId ?? '').trim();
+  const isRowActive = (v: unknown) =>
+    v === true || v === 1 || String(v ?? '').trim().toLowerCase() === 'true';
+
   const armadaOpMap = new Map(
-    master.Armada.map((a) => [a.id, String(a.operator_id ?? '').trim()])
+    master.Armada.map((a) => [String(a.id ?? '').trim(), String(a.operator_id ?? '').trim()])
   );
   const unitById = new Map(unitMedia.map((u) => [u.id, u]));
 
   let totalRenop = 0;
   for (const rn of master.Renop) {
-    if (!rn.aktif || String(rn.rute_id ?? '').trim() !== ruteId) continue;
-    if (String(rn.tipe_bus_id ?? '').trim() !== tipeBusId) continue;
+    if (!isRowActive(rn.aktif) || String(rn.rute_id ?? '').trim() !== targetRuteId) continue;
+    if (String(rn.tipe_bus_id ?? '').trim() !== targetTipeId) continue;
     const rnOpId = String(rn.operator_id ?? '').trim();
     if (targetOpId && rnOpId !== targetOpId) continue;
-    if (!isMediaSupported(master, tipeBusId, rnOpId, mediaId)) continue;
+    if (!isMediaSupported(master, targetTipeId, rnOpId, targetMediaId)) continue;
     totalRenop += Number(rn.jumlah || 0);
   }
 
   const barisMatchMap = new Map<string, BarisOrder>();
   for (const b of barisOrders) {
-    if (b.aktif && b.rute_id === ruteId && b.tipe_bus_id === tipeBusId) {
+    if (
+      isRowActive(b.aktif) &&
+      String(b.rute_id ?? '').trim() === targetRuteId &&
+      String(b.tipe_bus_id ?? '').trim() === targetTipeId
+    ) {
       barisMatchMap.set(b.id, b);
     }
   }
 
   let terisi = 0;
   for (const um of unitMedia) {
-    if (!um.aktif || !OCCUPIED_UNIT_STATUSES.has(um.status)) continue;
-    if (um.media_id !== mediaId) continue;
+    if (!isRowActive(um.aktif) || !OCCUPIED_UNIT_STATUSES.has(um.status)) continue;
+    if (String(um.media_id ?? '').trim() !== targetMediaId) continue;
     if (isPairedTransitionChild(um, unitById)) continue;
     const bo = barisMatchMap.get(um.baris_order_id);
     if (!bo) continue;

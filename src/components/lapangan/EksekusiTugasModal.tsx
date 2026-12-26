@@ -94,6 +94,7 @@ export const EksekusiTugasModal: React.FC<EksekusiTugasModalProps> = ({
   onNotify,
 }) => {
   const { user, master, orders, barisOrders, unitMedia, setelan, foto, beritaAcara } = data;
+  const isPetugas = user.peran === 'PETUGAS';
 
   const bo = useMemo(() => barisOrders.find((b) => b.id === tugas.baris_order_id), [barisOrders, tugas.baris_order_id]);
   const order = useMemo(() => (bo ? orders.find((o) => o.id === bo.order_id) : undefined), [orders, bo]);
@@ -330,6 +331,10 @@ export const EksekusiTugasModal: React.FC<EksekusiTugasModalProps> = ({
   const openSlotPicker = (source: 'camera' | 'gallery', target: PhotoSlotTarget) => {
     if (ttdLocked) {
       onNotify('error', 'Checklist & foto terkunci setelah tanda tangan pertama. Gunakan tombol Buka Kunci (Revisi).');
+      return;
+    }
+    if (source === 'camera' && !isPetugas) {
+      onNotify('error', 'Penggunaan kamera langsung hanya tersedia pada sesi Petugas Lapangan.');
       return;
     }
     pendingTargetRef.current = target;
@@ -1050,16 +1055,18 @@ export const EksekusiTugasModal: React.FC<EksekusiTugasModalProps> = ({
                     </div>
                   )}
 
-                  <div className="grid grid-cols-2 gap-1.5 mt-auto">
-                    <button
-                      type="button"
-                      disabled={processingPhoto || ttdLocked}
-                      onClick={() => openSlotPicker('camera', slot)}
-                      className="inline-flex items-center justify-center gap-1.5 rounded-lg bg-[#005EA8] px-2.5 py-2 text-xs font-semibold text-white hover:bg-[#0B3A6E] disabled:opacity-50 min-h-[42px]"
-                    >
-                      <Camera className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-                      {isBusy ? 'Proses...' : 'Kamera'}
-                    </button>
+                  <div className={`grid ${isPetugas ? 'grid-cols-2' : 'grid-cols-1'} gap-1.5 mt-auto`}>
+                    {isPetugas && (
+                      <button
+                        type="button"
+                        disabled={processingPhoto || ttdLocked}
+                        onClick={() => openSlotPicker('camera', slot)}
+                        className="inline-flex items-center justify-center gap-1.5 rounded-lg bg-[#005EA8] px-2.5 py-2 text-xs font-semibold text-white hover:bg-[#0B3A6E] disabled:opacity-50 min-h-[42px]"
+                      >
+                        <Camera className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                        {isBusy ? 'Proses...' : 'Kamera'}
+                      </button>
+                    )}
                     <button
                       type="button"
                       disabled={processingPhoto || ttdLocked}
@@ -1067,7 +1074,7 @@ export const EksekusiTugasModal: React.FC<EksekusiTugasModalProps> = ({
                       className="inline-flex items-center justify-center gap-1.5 rounded-lg border border-slate-300 bg-white px-2.5 py-2 text-xs font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-50 min-h-[42px]"
                     >
                       <ImagePlus className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-                      File
+                      {isPetugas ? 'File' : 'Pilih File'}
                     </button>
                   </div>
                 </div>
@@ -1077,14 +1084,16 @@ export const EksekusiTugasModal: React.FC<EksekusiTugasModalProps> = ({
             return (
               <div className="space-y-5">
                 {/* Hidden shared inputs */}
-                <input
-                  ref={cameraInputRef}
-                  type="file"
-                  accept="image/*"
-                  capture="environment"
-                  className="hidden"
-                  onChange={(e) => void handlePhotoFile(e.target.files?.[0])}
-                />
+                {isPetugas && (
+                  <input
+                    ref={cameraInputRef}
+                    type="file"
+                    accept="image/*"
+                    capture="environment"
+                    className="hidden"
+                    onChange={(e) => void handlePhotoFile(e.target.files?.[0])}
+                  />
+                )}
                 <input
                   ref={galleryInputRef}
                   type="file"
@@ -1101,7 +1110,15 @@ export const EksekusiTugasModal: React.FC<EksekusiTugasModalProps> = ({
                     <span>Hal. 3 After: <strong className={afterPhotosAll.length > 0 ? 'text-emerald-700' : 'text-slate-500'}>{afterPhotosAll.length} foto</strong></span>
                   </div>
                   <p className="text-[11px] text-slate-500">
-                    Ketuk <strong>Kamera</strong> atau <strong>File</strong> langsung di kotak sesuai halaman BA. Foto otomatis diberi stempel 4 baris (tanpa GPS) & dikompresi target ≤ {fotoTargetKb} KB.
+                    {isPetugas ? (
+                      <>
+                        Ketuk <strong>Kamera</strong> atau <strong>File</strong> langsung di kotak sesuai halaman BA. Foto otomatis diberi stempel 4 baris (tanpa GPS) & dikompresi target ≤ {fotoTargetKb} KB.
+                      </>
+                    ) : (
+                      <>
+                        Ketuk <strong>Pilih File</strong> untuk mengunggah foto dari perangkat (kamera langsung hanya aktif pada sesi Petugas Lapangan). Foto otomatis diberi stempel 4 baris (tanpa GPS) & dikompresi target ≤ {fotoTargetKb} KB.
+                      </>
+                    )}
                   </p>
                 </div>
 
@@ -1168,15 +1185,17 @@ export const EksekusiTugasModal: React.FC<EksekusiTugasModalProps> = ({
                       </p>
                     </div>
                     <div className="flex flex-wrap gap-2">
-                      <button
-                        type="button"
-                        disabled={processingPhoto || ttdLocked}
-                        onClick={() => openSlotPicker('camera', { kategori: 'PROSES', sisi: 'Proses Pengerjaan', label: 'Foto Proses' })}
-                        className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-50 min-h-[38px]"
-                      >
-                        <Camera className="h-3.5 w-3.5" aria-hidden="true" />
-                        Foto Proses
-                      </button>
+                      {isPetugas && (
+                        <button
+                          type="button"
+                          disabled={processingPhoto || ttdLocked}
+                          onClick={() => openSlotPicker('camera', { kategori: 'PROSES', sisi: 'Proses Pengerjaan', label: 'Foto Proses' })}
+                          className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-50 min-h-[38px]"
+                        >
+                          <Camera className="h-3.5 w-3.5" aria-hidden="true" />
+                          Foto Proses
+                        </button>
+                      )}
                       <button
                         type="button"
                         disabled={processingPhoto || ttdLocked}

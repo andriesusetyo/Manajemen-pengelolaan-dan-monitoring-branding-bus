@@ -43,36 +43,52 @@ export const OrderWizardModal: React.FC<OrderWizardModalProps> = ({
   const activeAgency = master.Agency.filter((a) => a.aktif);
   const activeSales = (master.Sales || []).filter((s) => s.aktif);
   const activeRute = master.Rute.filter((r) => r.aktif);
+  const isRowActive = (v: unknown) =>
+    v === true || v === 1 || String(v ?? '').trim().toLowerCase() === 'true';
+
   const activeTipeMap = useMemo(
-    () => new Map(master.TipeBus.filter((t) => t.aktif).map((t) => [t.id, t])),
+    () =>
+      new Map(
+        master.TipeBus.filter((t) => isRowActive(t.aktif)).map((t) => [String(t.id ?? '').trim(), t])
+      ),
     [master.TipeBus]
   );
   const activeOperatorMap = useMemo(
-    () => new Map(master.Operator.filter((o) => o.aktif).map((o) => [o.id, o])),
+    () =>
+      new Map(
+        master.Operator.filter((o) => isRowActive(o.aktif)).map((o) => [String(o.id ?? '').trim(), o])
+      ),
     [master.Operator]
   );
-  const activeMedia = master.Media.filter((m) => m.aktif);
+  const activeMedia = master.Media.filter((m) => isRowActive(m.aktif));
 
   /**
    * Menghitung daftar Tipe Bus dan Operator yang benar-benar memiliki sisa kuota > 0
    * berdasarkan pasangan aktif di Renop dan dukungan MatriksMedia untuk rute + media terpilih.
    */
   const getAvailableOptions = (ruteId: string, mediaIds: string[]) => {
-    if (!ruteId || mediaIds.length === 0) {
+    const cleanRuteId = String(ruteId ?? '').trim();
+    if (!cleanRuteId || mediaIds.length === 0) {
       return {
         tipes: [] as Array<{ id: string; nama: string; totalTersedia: number }>,
         operatorsByTipe: new Map<string, Array<{ id: string; nama: string; tersedia: number }>>(),
+        emptyReason: '',
       };
     }
 
+    let renopCountOnRute = 0;
+    let missingPairCount = 0;
     const pairKeys = new Set<string>();
     const pairs: Array<{ tipeId: string; opId: string }> = [];
     for (const rn of master.Renop) {
-      if (!rn.aktif || String(rn.rute_id ?? '').trim() !== ruteId) continue;
+      if (!isRowActive(rn.aktif) || String(rn.rute_id ?? '').trim() !== cleanRuteId) continue;
+      renopCountOnRute += 1;
       const tipeId = String(rn.tipe_bus_id ?? '').trim();
       const opId = String(rn.operator_id ?? '').trim();
-      if (!tipeId || !opId) continue;
-      if (!activeTipeMap.has(tipeId) || !activeOperatorMap.has(opId)) continue;
+      if (!tipeId || !opId || !activeTipeMap.has(tipeId) || !activeOperatorMap.has(opId)) {
+        missingPairCount += 1;
+        continue;
+      }
       const key = `${tipeId}|${opId}`;
       if (pairKeys.has(key)) continue;
       pairKeys.add(key);
@@ -81,10 +97,17 @@ export const OrderWizardModal: React.FC<OrderWizardModalProps> = ({
 
     const operatorsByTipe = new Map<string, Array<{ id: string; nama: string; tersedia: number }>>();
     const tipeTotals = new Map<string, number>();
+    let supportedPairCount = 0;
+    let fullPairCount = 0;
 
     for (const { tipeId, opId } of pairs) {
-      const av = calcComboAvailability(master, barisOrders, unitMedia, ruteId, tipeId, mediaIds, opId);
-      if (av.minTersedia <= 0) continue;
+      const av = calcComboAvailability(master, barisOrders, unitMedia, cleanRuteId, tipeId, mediaIds, opId);
+      const allSupported = av.perMedia.length > 0 && av.perMedia.every((p) => p.totalRenop > 0);
+      if (allSupported) supportedPairCount += 1;
+      if (av.minTersedia <= 0) {
+        if (allSupported) fullPairCount += 1;
+        continue;
+      }
       const op = activeOperatorMap.get(opId)!;
       if (!operatorsByTipe.has(tipeId)) operatorsByTipe.set(tipeId, []);
       operatorsByTipe.get(tipeId)!.push({ id: opId, nama: op.nama, tersedia: av.minTersedia });
@@ -103,7 +126,26 @@ export const OrderWizardModal: React.FC<OrderWizardModalProps> = ({
       }))
       .sort((a, b) => String(a.nama).localeCompare(String(b.nama), 'id', { numeric: true }));
 
-    return { tipes, operatorsByTipe };
+    let emptyReason = '';
+    if (tipes.length === 0) {
+      if (renopCountOnRute === 0) {
+        emptyReason = 'Belum ada kuota Renop aktif untuk rute ini. Tambahkan di Master Data → Renop.';
+      } else if (pairs.length === 0 && missingPairCount > 0) {
+        emptyReason =
+          'Data Renop pada rute ini belum memiliki pasangan Tipe Bus & Operator aktif. Periksa Master Data → Renop (atau redeploy Code.gs bila baru migrasi).';
+      } else if (supportedPairCount === 0) {
+        emptyReason =
+          'Tipe Bus & Operator pada rute ini belum mendukung kombinasi media tersebut di Master Data → Matriks Media. Pastikan kotak media sudah dicentang dan disimpan.';
+      } else if (fullPairCount > 0) {
+        emptyReason =
+          'Seluruh kuota Renop untuk kombinasi rute dan media ini sedang terisi penuh (sisa 0 unit).';
+      } else {
+        emptyReason =
+          'Tidak ada unit Tipe Bus & Operator yang tersedia untuk kombinasi rute dan media ini. Pilih rute atau kombinasi media lain.';
+      }
+    }
+
+    return { tipes, operatorsByTipe, emptyReason };
   };
 
   const today = todayWIB();
@@ -601,9 +643,7 @@ export const OrderWizardModal: React.FC<OrderWizardModalProps> = ({
                     {prereqReady && availableTipes.length === 0 && (
                       <div className="rounded-lg border border-red-200 bg-red-50 px-4 py-2.5 text-xs text-red-800 flex items-start gap-2">
                         <AlertTriangle className="h-4 w-4 shrink-0 mt-0.5 text-red-700" aria-hidden="true" />
-                        <span>
-                          Tidak ada unit Tipe Bus &amp; Operator yang tersedia untuk kombinasi rute dan media ini. Pilih rute atau kombinasi media lain.
-                        </span>
+                        <span>{availOptions.emptyReason}</span>
                       </div>
                     )}
 

@@ -12,6 +12,7 @@ import {
   ChevronLeft,
   ChevronRight,
   Camera,
+  FileText,
 } from 'lucide-react';
 import type {
   BeritaAcaraRecord,
@@ -467,7 +468,11 @@ export const TugasJadwalView: React.FC<TugasJadwalViewProps> = ({
                       onClick={() => setExecuteTarget(t)}
                       className="inline-flex items-center gap-1.5 rounded-lg bg-[#005EA8] px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-[#0B3A6E] min-h-[38px]"
                     >
-                      <Camera className="h-3.5 w-3.5" aria-hidden="true" />
+                      {isPetugas ? (
+                        <Camera className="h-3.5 w-3.5" aria-hidden="true" />
+                      ) : (
+                        <FileText className="h-3.5 w-3.5" aria-hidden="true" />
+                      )}
                       {t.status === 'PERLU_REVISI'
                         ? 'Revisi BA'
                         : t.status === 'BA_DIKIRIM'
