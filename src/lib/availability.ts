@@ -44,24 +44,32 @@ export function isMediaSupported(
   const isRowActive = (v: unknown) =>
     v === true || v === 1 || String(v ?? '').trim().toLowerCase() === 'true';
 
+  const pickLatest = (matchOp: string) => {
+    let best: (typeof master.MatriksMedia)[number] | undefined;
+    for (const m of master.MatriksMedia) {
+      if (!isRowActive(m.aktif)) continue;
+      if (String(m.tipe_bus_id ?? '').trim() !== tbId) continue;
+      if (String(m.operator_id ?? '').trim() !== matchOp) continue;
+      if (String(m.media_id ?? '').trim() !== mdId) continue;
+      if (!best) {
+        best = m;
+        continue;
+      }
+      const bestTs = String(best.updated_at ?? '');
+      const curTs = String(m.updated_at ?? '');
+      if (curTs >= bestTs) {
+        best = m;
+      }
+    }
+    return best;
+  };
+
   if (opId) {
-    const override = master.MatriksMedia.find(
-      (m) =>
-        isRowActive(m.aktif) &&
-        String(m.tipe_bus_id ?? '').trim() === tbId &&
-        String(m.operator_id ?? '').trim() === opId &&
-        String(m.media_id ?? '').trim() === mdId
-    );
+    const override = pickLatest(opId);
     if (override) return isRowActive(override.tersedia);
   }
 
-  const fallback = master.MatriksMedia.find(
-    (m) =>
-      isRowActive(m.aktif) &&
-      String(m.tipe_bus_id ?? '').trim() === tbId &&
-      !String(m.operator_id ?? '').trim() &&
-      String(m.media_id ?? '').trim() === mdId
-  );
+  const fallback = pickLatest('');
   return fallback ? isRowActive(fallback.tersedia) : false;
 }
 

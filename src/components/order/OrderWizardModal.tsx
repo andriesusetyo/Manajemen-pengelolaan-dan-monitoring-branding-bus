@@ -73,13 +73,15 @@ export const OrderWizardModal: React.FC<OrderWizardModalProps> = ({
         tipes: [] as Array<{ id: string; nama: string; totalTersedia: number }>,
         operatorsByTipe: new Map<string, Array<{ id: string; nama: string; tersedia: number }>>(),
         emptyReason: '',
+        emptyDetails: [] as string[],
       };
     }
 
     let renopCountOnRute = 0;
     let missingPairCount = 0;
     const pairKeys = new Set<string>();
-    const pairs: Array<{ tipeId: string; opId: string }> = [];
+    const pairs: Array<{ tipeId: string; opId: string; renopJumlah: number }> = [];
+    const pairIndex = new Map<string, number>();
     for (const rn of master.Renop) {
       if (!isRowActive(rn.aktif) || String(rn.rute_id ?? '').trim() !== cleanRuteId) continue;
       renopCountOnRute += 1;
@@ -90,22 +92,43 @@ export const OrderWizardModal: React.FC<OrderWizardModalProps> = ({
         continue;
       }
       const key = `${tipeId}|${opId}`;
-      if (pairKeys.has(key)) continue;
+      if (pairKeys.has(key)) {
+        pairs[pairIndex.get(key)!].renopJumlah += Number(rn.jumlah || 0);
+        continue;
+      }
       pairKeys.add(key);
-      pairs.push({ tipeId, opId });
+      pairIndex.set(key, pairs.length);
+      pairs.push({ tipeId, opId, renopJumlah: Number(rn.jumlah || 0) });
     }
 
     const operatorsByTipe = new Map<string, Array<{ id: string; nama: string; tersedia: number }>>();
     const tipeTotals = new Map<string, number>();
     let supportedPairCount = 0;
     let fullPairCount = 0;
+    const emptyDetails: string[] = [];
 
-    for (const { tipeId, opId } of pairs) {
+    for (const { tipeId, opId, renopJumlah } of pairs) {
       const av = calcComboAvailability(master, barisOrders, unitMedia, cleanRuteId, tipeId, mediaIds, opId);
       const allSupported = av.perMedia.length > 0 && av.perMedia.every((p) => p.totalRenop > 0);
       if (allSupported) supportedPairCount += 1;
       if (av.minTersedia <= 0) {
-        if (allSupported) fullPairCount += 1;
+        const tipeNama = activeTipeMap.get(tipeId)!.nama;
+        const opNama = activeOperatorMap.get(opId)!.nama;
+        if (allSupported) {
+          fullPairCount += 1;
+          const fullSummary = av.perMedia
+            .map((p) => `${p.nama}: ${p.terisi}/${p.totalRenop} terisi`)
+            .join(', ');
+          emptyDetails.push(`${tipeNama} · ${opNama} — Penuh (${fullSummary})`);
+        } else {
+          const missingMedia = av.perMedia
+            .filter((p) => p.totalRenop <= 0)
+            .map((p) => p.nama)
+            .join(', ');
+          emptyDetails.push(
+            `${tipeNama} · ${opNama} — Renop ${renopJumlah} unit, belum mendukung: ${missingMedia}`
+          );
+        }
         continue;
       }
       const op = activeOperatorMap.get(opId)!;
@@ -145,7 +168,7 @@ export const OrderWizardModal: React.FC<OrderWizardModalProps> = ({
       }
     }
 
-    return { tipes, operatorsByTipe, emptyReason };
+    return { tipes, operatorsByTipe, emptyReason, emptyDetails: tipes.length === 0 ? emptyDetails : [] };
   };
 
   const today = todayWIB();
@@ -643,7 +666,16 @@ export const OrderWizardModal: React.FC<OrderWizardModalProps> = ({
                     {prereqReady && availableTipes.length === 0 && (
                       <div className="rounded-lg border border-red-200 bg-red-50 px-4 py-2.5 text-xs text-red-800 flex items-start gap-2">
                         <AlertTriangle className="h-4 w-4 shrink-0 mt-0.5 text-red-700" aria-hidden="true" />
-                        <span>{availOptions.emptyReason}</span>
+                        <div className="space-y-1">
+                          <p>{availOptions.emptyReason}</p>
+                          {availOptions.emptyDetails.length > 0 && (
+                            <ul className="list-disc list-inside text-[11px] text-red-700 space-y-0.5">
+                              {availOptions.emptyDetails.slice(0, 6).map((detail) => (
+                                <li key={detail}>{detail}</li>
+                              ))}
+                            </ul>
+                          )}
+                        </div>
                       </div>
                     )}
 

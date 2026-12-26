@@ -2013,27 +2013,38 @@ function handleSaveMatriksMediaBatch(user, payload) {
     var existing = readSheetRaw('MatriksMedia');
     var map = {};
     for (var i = 0; i < existing.length; i++) {
-      var k = existing[i].tipe_bus_id + '|' + (existing[i].operator_id || '') + '|' + existing[i].media_id;
-      map[k] = existing[i];
+      var k = String(existing[i].tipe_bus_id || '').trim() + '|' + String(existing[i].operator_id || '').trim() + '|' + String(existing[i].media_id || '').trim();
+      if (!map[k]) map[k] = [];
+      map[k].push(existing[i]);
     }
 
     var toAppend = [];
     for (var j = 0; j < entries.length; j++) {
       var e = entries[j];
+      var tbKey = String(e.tipe_bus_id || '').trim();
       var opKey = String(e.operator_id || '').trim();
-      var key = e.tipe_bus_id + '|' + opKey + '|' + e.media_id;
-      if (map[key]) {
-        map[key].tersedia = !!e.tersedia;
-        map[key].aktif = true;
-        map[key].updated_at = now;
+      var mdKey = String(e.media_id || '').trim();
+      var key = tbKey + '|' + opKey + '|' + mdKey;
+      var matches = map[key];
+      if (matches && matches.length > 0) {
+        for (var mIdx = 0; mIdx < matches.length; mIdx++) {
+          matches[mIdx].tipe_bus_id = tbKey;
+          matches[mIdx].operator_id = opKey;
+          matches[mIdx].media_id = mdKey;
+          matches[mIdx].tersedia = !!e.tersedia;
+          matches[mIdx].aktif = mIdx === matches.length - 1;
+          matches[mIdx].updated_at = now;
+        }
       } else {
-        toAppend.push(buildBaseRecord(user.username, now, {
-          tipe_bus_id: e.tipe_bus_id,
+        var createdRow = buildBaseRecord(user.username, now, {
+          tipe_bus_id: tbKey,
           jenis_bus_id: '',
           operator_id: opKey,
-          media_id: e.media_id,
+          media_id: mdKey,
           tersedia: !!e.tersedia
-        }));
+        });
+        toAppend.push(createdRow);
+        map[key] = [createdRow];
       }
     }
 

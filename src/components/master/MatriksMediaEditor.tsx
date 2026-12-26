@@ -38,15 +38,24 @@ export const MatriksMediaEditor: React.FC<MatriksMediaEditorProps> = ({
   const cellKey = (tipeId: string, operatorId: string, mediaId: string) =>
     `${tipeId}|${operatorId}|${mediaId}`;
 
+  const isBoolTrue = (v: unknown) =>
+    v === true || v === 1 || String(v ?? '').trim().toLowerCase() === 'true';
+
   const getSavedValue = (tipeId: string, operatorId: string, mediaId: string): boolean | undefined => {
-    const row = master.MatriksMedia.find(
-      (m) =>
-        m.aktif &&
-        m.tipe_bus_id === tipeId &&
-        String(m.operator_id ?? '').trim() === operatorId &&
-        m.media_id === mediaId
-    );
-    return row ? Boolean(row.tersedia) : undefined;
+    const tbId = String(tipeId ?? '').trim();
+    const opId = String(operatorId ?? '').trim();
+    const mdId = String(mediaId ?? '').trim();
+    let best: MatriksMedia | undefined;
+    for (const m of master.MatriksMedia) {
+      if (!isBoolTrue(m.aktif)) continue;
+      if (String(m.tipe_bus_id ?? '').trim() !== tbId) continue;
+      if (String(m.operator_id ?? '').trim() !== opId) continue;
+      if (String(m.media_id ?? '').trim() !== mdId) continue;
+      if (!best || String(m.updated_at ?? '') >= String(best.updated_at ?? '')) {
+        best = m;
+      }
+    }
+    return best ? isBoolTrue(best.tersedia) : undefined;
   };
 
   const getCellValue = (tipeId: string, operatorId: string, mediaId: string): { checked: boolean; isOverride: boolean } => {

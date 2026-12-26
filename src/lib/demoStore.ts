@@ -1359,14 +1359,24 @@ export async function demoDispatch<T>(
     const entries = (payload.entries as Array<{ tipe_bus_id: string; operator_id: string; media_id: string; tersedia: boolean }>) || [];
     const now = new Date().toISOString();
     for (const e of entries) {
+      const tbKey = String(e.tipe_bus_id || '').trim();
       const opKey = String(e.operator_id || '').trim();
-      const found = state.master.MatriksMedia.find(
-        (m) => m.tipe_bus_id === e.tipe_bus_id && String(m.operator_id || '') === opKey && m.media_id === e.media_id
+      const mdKey = String(e.media_id || '').trim();
+      const matches = state.master.MatriksMedia.filter(
+        (m) =>
+          String(m.tipe_bus_id || '').trim() === tbKey &&
+          String(m.operator_id || '').trim() === opKey &&
+          String(m.media_id || '').trim() === mdKey
       );
-      if (found) {
-        found.tersedia = Boolean(e.tersedia);
-        found.aktif = true;
-        found.updated_at = now;
+      if (matches.length > 0) {
+        matches.forEach((m, idx) => {
+          m.tipe_bus_id = tbKey;
+          m.operator_id = opKey;
+          m.media_id = mdKey;
+          m.tersedia = Boolean(e.tersedia);
+          m.aktif = idx === matches.length - 1;
+          m.updated_at = now;
+        });
       } else {
         state.master.MatriksMedia.push({
           id: generateId(),
@@ -1374,10 +1384,10 @@ export async function demoDispatch<T>(
           updated_at: now,
           created_by: user.username,
           aktif: true,
-          tipe_bus_id: e.tipe_bus_id,
+          tipe_bus_id: tbKey,
           operator_id: opKey,
           jenis_bus_id: '',
-          media_id: e.media_id,
+          media_id: mdKey,
           tersedia: Boolean(e.tersedia),
         });
       }
